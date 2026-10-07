@@ -1,0 +1,89 @@
+name: smeta-api-prod-stack
+
+services:
+  postgres:
+    image: postgres:18
+    container_name: smeta-postgres-prod
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-smeta}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is required}
+      TZ: Europe/Chisinau
+    ports:
+      - "${PORT_POSTGRES:-127.0.0.1:5436:5432}"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./docker/postgres/init-app-user.sh:/docker-entrypoint-initdb.d/10-app-user.sh:ro
+    networks:
+      - smeta-prod
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-smeta}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migration
+    container_name: smeta-api-migrate-prod
+    environment:
+      NODE_ENV: production
+      MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-smeta}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - smeta-prod
+    command: npm run prisma:deploy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: smeta-api-prod
+    environment:
+      NODE_ENV: production
+      PORT: 4200
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      TRUST_PROXY: "true"
+      TZ: Europe/Chisinau
+      PDF_EXPORT_MODE: placeholder
+      PDF_EXPORT_PRICE_MINOR: ${PDF_EXPORT_PRICE_MINOR:-14900}
+      PDF_BRANDING_PRICE_MINOR: ${PDF_BRANDING_PRICE_MINOR:-4900}
+      LAUNCH_PROMO_CODE: ${LAUNCH_PROMO_CODE:-START30}
+      LAUNCH_PROMO_DISCOUNT: ${LAUNCH_PROMO_DISCOUNT:-30}
+      LAUNCH_PROMO_LIMIT: ${LAUNCH_PROMO_LIMIT:-200}
+      DATABASE_URL: postgresql://smeta_app:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-smeta}
+    ports:
+      - "127.0.0.1:4201:4200"
+    networks:
+      - smeta-prod
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4200/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  smeta-prod:
+    name: smeta-prod-shared
+    external: true
+
+volumes:
+  postgres_data:

@@ -1,0 +1,67 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "binary"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PaymentCheckoutStatus {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+}
+
+model Promotion {
+  id              String                  @id @default(uuid()) @db.Uuid
+  code            String                  @unique @db.VarChar(64)
+  discountPercent Int                     @map("discount_percent")
+  usageLimit      Int                     @map("usage_limit")
+  used            Int                     @default(0)
+  active          Boolean                 @default(true)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  redemptions     PromotionRedemption[]
+
+  @@map("promotions")
+}
+
+model PaymentCheckout {
+  id                String                  @id @db.VarChar(24)
+  categorySlug      String                  @map("category_slug") @db.VarChar(80)
+  branded           Boolean
+  subtotalMinor     Int                     @map("subtotal_minor")
+  discountMinor     Int                     @default(0) @map("discount_minor")
+  totalMinor        Int                     @map("total_minor")
+  discountPercent   Int                     @default(0) @map("discount_percent")
+  promoCode         String?                 @map("promo_code") @db.VarChar(64)
+  currency          String                  @db.Char(3)
+  status            PaymentCheckoutStatus   @default(PENDING)
+  provider          String                  @default("mock") @db.VarChar(32)
+  providerPaymentId String?                 @unique @map("provider_payment_id") @db.VarChar(128)
+  expiresAt         DateTime                @map("expires_at") @db.Timestamptz(3)
+  confirmedAt       DateTime?               @map("confirmed_at") @db.Timestamptz(3)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  redemption        PromotionRedemption?
+
+  @@index([status, expiresAt])
+  @@index([promoCode])
+  @@map("payment_checkouts")
+}
+
+model PromotionRedemption {
+  id                String          @id @default(uuid()) @db.Uuid
+  promotionId       String          @map("promotion_id") @db.Uuid
+  checkoutId        String          @unique @map("checkout_id") @db.VarChar(24)
+  providerPaymentId String          @unique @map("provider_payment_id") @db.VarChar(128)
+  discountMinor     Int             @map("discount_minor")
+  confirmedAt       DateTime        @default(now()) @map("confirmed_at") @db.Timestamptz(3)
+  promotion         Promotion       @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+  checkout          PaymentCheckout @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
+
+  @@index([promotionId, confirmedAt])
+  @@map("promotion_redemptions")
+}

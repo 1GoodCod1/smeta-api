@@ -1,0 +1,79 @@
+name: smeta-api-dev-stack
+
+services:
+  postgres:
+    image: postgres:18
+    container_name: smeta-postgres-dev
+    environment:
+      POSTGRES_DB: smeta
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: smeta
+      POSTGRES_APP_PASSWORD: smeta_app_pass
+      TZ: Europe/Chisinau
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./docker/postgres/init-app-user.sh:/docker-entrypoint-initdb.d/10-app-user.sh:ro
+    networks:
+      - smeta-dev
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d smeta"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    container_name: smeta-api-migrate-dev
+    env_file:
+      - .env.docker
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - smeta-dev
+    command: npm run prisma:deploy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    container_name: smeta-api-dev
+    env_file:
+      - .env.docker
+    ports:
+      - "4200:4200"
+    networks:
+      - smeta-dev
+    volumes:
+      - ./src:/app/src
+      - ./prisma:/app/prisma
+      - ./prisma.config.ts:/app/prisma.config.ts
+      - ./package.json:/app/package.json
+      - ./tsconfig.json:/app/tsconfig.json
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    command: npm run start:dev
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:4200/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  postgres_data:
+
+networks:
+  smeta-dev:
+    name: smeta-dev-shared
+    external: true

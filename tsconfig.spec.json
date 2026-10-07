@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "jest"],
+    "declaration": false,
+    "incremental": false
+  },
+  "include": ["src/**/*.ts", "prisma/estimates/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}
