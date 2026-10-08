@@ -1,5 +1,4 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, NotFoundException, Param, Post, Query, Res, StreamableFile } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { EstimatePdfService } from '../pdf/estimate-pdf.service';
 import { LaunchPromotionService } from '../commerce/launch-promotion.service';
@@ -8,8 +7,6 @@ import { parsePdfBranding } from '../pdf/pdf-branding';
 import { assertPdfExportAllowed, confirmMockCheckout, createMockCheckout, getPdfExportOffer } from '../pdf/pdf-export-policy';
 import { CalculateDto } from './calculate.dto';
 import { CalculatorService } from './calculator.service';
-
-const isProduction = process.env.NODE_ENV === 'production';
 
 @Controller()
 export class CalculatorController {
@@ -37,14 +34,12 @@ export class CalculatorController {
   }
 
   @Post('calculate')
-  @Throttle({ calculate: { ttl: 60_000, limit: isProduction ? 30 : 2_000 } })
   calculate(@Body() input: CalculateDto) {
     return this.calculator.calculate(input);
   }
 
   @Post('export/pdf')
   @HttpCode(200)
-  @Throttle({ pdf: { ttl: 60_000, limit: isProduction ? 10 : 200 } })
   async exportPdf(
     @Body() input: ExportEstimatePdfDto,
     @Res({ passthrough: true }) response: Response,
@@ -84,14 +79,12 @@ export class CalculatorController {
 
   @Post('export/checkout')
   @HttpCode(200)
-  @Throttle({ pdf: { ttl: 60_000, limit: isProduction ? 5 : 100 } })
   checkout(@Body() input: PdfCheckoutDto) {
     return createMockCheckout(input.categorySlug, input.branded, input.locale ?? 'ru', input.promoCode, this.launchPromotion);
   }
 
   @Post('export/checkout/confirm')
   @HttpCode(200)
-  @Throttle({ pdf: { ttl: 60_000, limit: isProduction ? 5 : 100 } })
   confirmCheckout(@Body() input: ConfirmPdfCheckoutDto) {
     return confirmMockCheckout(input.checkoutToken, input.locale ?? 'ru', this.launchPromotion);
   }

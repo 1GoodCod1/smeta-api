@@ -48,7 +48,7 @@ This stateless service has no database schema, Prisma Client, or migrations.
 - `GET /categories/:slug?lang=ru|ro` - localized blueprint and defaults
 - `POST /calculate` - stateless calculation
 
-`POST /calculate` accepts a category, diagnostic values, an optional 2D room plan, and calculation modifiers. Bodies are capped at 96 KB, DTO fields are allow-listed, nested input is bounded and sanitized, and calculation calls are rate-limited.
+`POST /calculate` accepts a category, diagnostic values, an optional 2D room plan, and calculation modifiers. Bodies are capped at 96 KB, DTO fields are allow-listed, and nested input is bounded and sanitized.
 
 ## Source ownership
 
