@@ -48,6 +48,11 @@ export class CalculatorController {
     assertPdfExportAllowed(input.locale ?? 'ru', input.paymentToken, input.categorySlug, branded);
     const branding = parsePdfBranding(input.branding);
     const result = this.calculator.calculate(input);
+    if (result.stages.length === 0 || result.totals.grandTotalWithVat <= 0) {
+      throw new BadRequestException(input.locale === 'ro'
+        ? 'Devizul gol sau cu total zero nu poate fi exportat.'
+        : 'Пустую смету или смету с нулевым итогом нельзя экспортировать.');
+    }
     if (!result.pricing.complete) {
       throw new BadRequestException(input.locale === 'ro'
         ? 'Completați toate prețurile utilizate înainte de exportul PDF.'

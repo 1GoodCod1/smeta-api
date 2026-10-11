@@ -49,7 +49,10 @@ function collectKnownDiagnosticKeys(config: EstimateBlueprintConfig): Set<string
 function parseNumericFieldValue(field: BlueprintCustomField, value: unknown): number | null {
   if (isEmptyValue(value)) return null;
 
-  const numVal = typeof value === 'number' ? value : Number(value);
+  // Diagnostic values are part of the public calculation contract. Accepting a
+  // numeric string here was misleading: validation passed it, while the generic
+  // measurement collector ignored it because it was not a number.
+  const numVal = typeof value === 'number' ? value : Number.NaN;
   if (!Number.isFinite(numVal)) {
     return Number.NaN;
   }
@@ -113,10 +116,6 @@ export function validateCustomFieldsAnswers(
   const fieldErrors: Record<string, string> = {};
   const warnings: EstimateFieldWarning[] = [];
 
-  if (!config.customFields?.length) {
-    return { ok: true, warnings };
-  }
-
   const enabledModules = readEnabledWorkModules(answers, config);
   const knownKeys = collectKnownDiagnosticKeys(config);
   const strictUnknownKeys = options?.strictUnknownKeys ?? isEstimateDiagnosticStrict();
@@ -131,7 +130,21 @@ export function validateCustomFieldsAnswers(
     }
   }
 
-  for (const field of config.customFields) {
+  const customNumericLimits: Record<string, number> = {
+    [CUSTOM_PRICING_KEYS.unitPriceSqm]: 100_000_000,
+    [CUSTOM_PRICING_KEYS.durationDays]: 3_650,
+    [CUSTOM_PRICING_KEYS.laborHours]: 1_000_000,
+    [CUSTOM_PRICING_KEYS.laborTotal]: 10_000_000,
+  };
+  for (const [key, max] of Object.entries(customNumericLimits)) {
+    if (isEmptyValue(answers[key])) continue;
+    const value = answers[key];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > max) {
+      fieldErrors[key] = `Valoarea trebuie să fie între 0 și ${max}`;
+    }
+  }
+
+  for (const field of config.customFields ?? []) {
     if (!isCustomFieldActive(field, config, enabledModules, answers)) {
       continue;
     }
@@ -164,6 +177,13 @@ export function validateCustomFieldsAnswers(
       if (field.validation?.max !== undefined && numVal! > field.validation.max) {
         fieldErrors[field.key] = `Maxim ${field.validation.max}`;
       }
+      if (field.unit === 'buc' && !Number.isInteger(numVal)) {
+        fieldErrors[field.key] = 'Trebuie să fie un număr întreg';
+      }
+    }
+
+    if (field.type === 'boolean' && typeof val !== 'boolean') {
+      fieldErrors[field.key] = 'Trebuie să fie o valoare booleană';
     }
 
     if (field.type === 'select' && field.options && !field.options.includes(String(val))) {

@@ -65,7 +65,75 @@ export function sanitizePlan2d(value: unknown): Plan2dData | null {
   if (rooms.length > 100 || points.length > 500) {
     throw new BadRequestException('plan2d exceeds room or point limits');
   }
+
+  for (const [index, room] of rooms.entries()) {
+    if (!isPlainObject(room)) throw new BadRequestException(`plan2d.rooms[${index}] must be an object`);
+    assertShortString(room.id, `plan2d.rooms[${index}].id`);
+    assertShortString(room.name, `plan2d.rooms[${index}].name`);
+    assertBoundedNumber(room.width, `plan2d.rooms[${index}].width`, 0, 1_000);
+    assertBoundedNumber(room.height, `plan2d.rooms[${index}].height`, 0, 1_000);
+    assertOptionalBoundedNumber(room.x, `plan2d.rooms[${index}].x`, -100_000, 100_000);
+    assertOptionalBoundedNumber(room.y, `plan2d.rooms[${index}].y`, -100_000, 100_000);
+  }
+
+  for (const [index, point] of points.entries()) {
+    if (!isPlainObject(point)) throw new BadRequestException(`plan2d.points[${index}] must be an object`);
+    assertShortString(point.id, `plan2d.points[${index}].id`);
+    assertShortString(point.type, `plan2d.points[${index}].type`);
+    assertOptionalBoundedNumber(point.x, `plan2d.points[${index}].x`, -100_000, 100_000);
+    assertOptionalBoundedNumber(point.y, `plan2d.points[${index}].y`, -100_000, 100_000);
+    assertOptionalBoundedNumber(point.elevation, `plan2d.points[${index}].elevation`, -10_000, 10_000);
+  }
+
+  if (clean.globalParameters != null) {
+    if (!isPlainObject(clean.globalParameters)) {
+      throw new BadRequestException('plan2d.globalParameters must be an object');
+    }
+    const global = clean.globalParameters;
+    for (const key of ['baseArea', 'wallHeight', 'roofOverhangM', 'roofGutterLengthM', 'insulationThicknessMm', 'buildingHeightM', 'snowGuardLengthM', 'facadeArea']) {
+      assertOptionalBoundedNumber(global[key], `plan2d.globalParameters.${key}`, 0, 1_000_000);
+    }
+    assertOptionalBoundedNumber(global.roofSlope, 'plan2d.globalParameters.roofSlope', 0, 75);
+    assertOptionalBoundedNumber(global.floorsCount, 'plan2d.globalParameters.floorsCount', 0, 200, true);
+    assertOptionalBoundedNumber(global.snowGuardRows, 'plan2d.globalParameters.snowGuardRows', 0, 100, true);
+  }
+
   return { ...clean, rooms, points } as unknown as Plan2dData;
+}
+
+function assertShortString(value: unknown, label: string): asserts value is string {
+  if (typeof value !== 'string' || value.trim() === '' || value.length > 120) {
+    throw new BadRequestException(`${label} must be a non-empty string`);
+  }
+}
+
+function assertBoundedNumber(
+  value: unknown,
+  label: string,
+  min: number,
+  max: number,
+  integer = false,
+): asserts value is number {
+  if (
+    typeof value !== 'number'
+    || !Number.isFinite(value)
+    || value < min
+    || value > max
+    || (integer && !Number.isInteger(value))
+  ) {
+    throw new BadRequestException(`${label} must be a valid${integer ? ' integer' : ''} number`);
+  }
+}
+
+function assertOptionalBoundedNumber(
+  value: unknown,
+  label: string,
+  min: number,
+  max: number,
+  integer = false,
+): void {
+  if (value == null) return;
+  assertBoundedNumber(value, label, min, max, integer);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

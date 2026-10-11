@@ -76,7 +76,10 @@ export function deriveAcoperisMeasurements(
   measurements.valleyLengthM = positiveNumber(diagnostic, 'valleyLengthM') ?? 0;
   measurements.wallIntersectionLengthM = positiveNumber(diagnostic, 'wallIntersectionLengthM') ?? 0;
 
-  const perimeterEstimate = plan2d?.rooms?.length
+  // Explicit width/length are more accurate than a square inferred from area.
+  // Previously they were ignored for soffits whenever no 2D room was supplied.
+  const hasUsablePrimaryDimensions = primaryRoof.width > 0 && primaryRoof.length > 0;
+  const perimeterEstimate = hasUsablePrimaryDimensions
     ? computeRectangularRoofPerimeter(primaryRoof.width, primaryRoof.length, roofOverhangM)
     : round2(Math.sqrt(baseArea) * 4);
   const planGutterLength = plan2d?.globalParameters?.roofGutterLengthM;

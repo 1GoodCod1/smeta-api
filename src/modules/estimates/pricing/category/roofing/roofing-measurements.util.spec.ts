@@ -30,6 +30,7 @@ describe('roofing measurements (acoperis)', () => {
     expect(result.ridgeLengthM).toBe(10.8);
     expect(result.gutterLengthM).toBe(21.6);
     expect(result.roofArea).toBe(round2((8.8 * 10.8) / Math.cos((30 * Math.PI) / 180)));
+    expect(result.soffitLengthM).toBe(39.2);
   });
 
   it('uses the correct gutter and ridge geometry for shed and hip roofs', () => {

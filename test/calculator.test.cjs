@@ -106,6 +106,7 @@ test('construction estimate starts empty and never invents quantities from build
   assert.equal(category.config.siteFloorApplicable, false);
   assert.equal(result.stages.length, 0);
   assert.equal(result.totals.grandTotalWithVat, 0);
+  assert.equal(result.pricing.complete, false);
   assert.equal(result.measurements.mechanicalExcavationM3, 0);
   assert.equal(result.measurements.foundationConcreteM3, 0);
   assert.equal(result.measurements.foundationRebarKg, 0);
@@ -925,3 +926,61 @@ test('complete pavaj estimate includes selected modules and calculated costs', (
   assert.ok(result.totals.materialTotal > 18_000);
 });
 
+test('custom estimator items are priced on the server from minor units and grouped into their section', () => {
+  const category = service.getCategory('constructii', 'ru');
+  const result = service.calculate({
+    categorySlug: 'constructii',
+    locale: 'ru',
+    diagnostic: { ...category.defaults, enabledWorkModules: [] },
+    plan2d: { rooms: [], points: [] },
+    unitPrices: {},
+    customItems: [{
+      id: 'custom-line-1',
+      title: 'Нестандартный монтаж',
+      kind: 'service',
+      section: 'Дополнительные работы',
+      quantity: 2.5,
+      unit: 'ore',
+      unitPriceMinor: 12_345,
+      note: 'По согласованному заданию',
+    }],
+    marginPct: 0,
+    riskReservePct: 0,
+    vatRate: 0,
+    accessDifficulty: 'easy',
+    urgency: 'normal',
+  });
+
+  assert.equal(result.stages.length, 1);
+  assert.equal(result.stages[0].name, 'Дополнительные работы');
+  assert.equal(result.stages[0].lines[0].unitPrice, 123.45);
+  assert.equal(result.stages[0].lines[0].lineTotal, 308.63);
+  assert.equal(result.totals.grandTotal, 308.63);
+  assert.equal(result.pricing.complete, true);
+  assert.deepEqual(result.pricing.requiredRuleKeys, ['custom:custom-line-1']);
+});
+
+test('a custom estimator item with no price keeps the estimate incomplete', () => {
+  const category = service.getCategory('constructii', 'ru');
+  const result = service.calculate({
+    categorySlug: 'constructii',
+    locale: 'ru',
+    diagnostic: { ...category.defaults, enabledWorkModules: [] },
+    customItems: [{
+      id: 'custom-line-2',
+      title: 'Дополнительный материал',
+      kind: 'material',
+      section: 'Дополнительные работы',
+      quantity: 3,
+      unit: 'buc',
+      unitPriceMinor: 0,
+    }],
+    marginPct: 0,
+    riskReservePct: 0,
+    vatRate: 0,
+  });
+
+  assert.equal(result.stages[0].lines[0].lineTotal, 0);
+  assert.equal(result.pricing.complete, false);
+  assert.deepEqual(result.pricing.missingRuleKeys, ['custom:custom-line-2']);
+});

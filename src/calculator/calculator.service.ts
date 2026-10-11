@@ -16,11 +16,11 @@ import {
 } from '../modules/estimates/utils/calculation/urgency.util';
 import { EstimatePricingEngine } from '../modules/estimates/pricing/pricing-engine.service';
 import type { PricingRuleLine } from '../modules/estimates/pricing/engine/pricing-engine.types';
-import { distributeDurationDays } from '../modules/estimates/pricing/pricing-engine-utils';
+import { distributeCurrencyAmount, distributeDurationDays } from '../modules/estimates/pricing/pricing-engine-utils';
 import { round2 } from '../modules/estimates/estimate.constants';
 import { runSanityChecks, type SanityWarning } from '../modules/estimates/utils/calculation/sanity-checks.util';
 import { validateCustomFieldsAnswers } from '../modules/estimates/utils/blueprint/estimate-custom-fields-validation.util';
-import type { CalculateDto } from './calculate.dto';
+import type { CalculateDto, CustomEstimateItemDto } from './calculate.dto';
 import { sanitizePlan2d, sanitizeRecord } from './input-limits';
 import { CATEGORY_META, type CategorySlug } from './category-meta';
 import { localizeBlueprint } from './blueprint-view';
@@ -41,6 +41,12 @@ type StageResult = {
   laborTotal: number;
   materialTotal: number;
   total: number;
+  lines: PricingRuleLine[];
+};
+
+type CustomStageLines = {
+  code: string;
+  name: string;
   lines: PricingRuleLine[];
 };
 
@@ -143,10 +149,19 @@ export class CalculatorService {
       customPricing.customLaborTotal,
     );
 
-    const missingPriceLines = lines.filter((line) => line.source === 'rule' && line.unitPrice <= 0);
+    const customStages = this.buildCustomItemStages(
+      input.customItems ?? [],
+      laborMultiplier,
+      materialMultiplier,
+      includeMaterials,
+    );
+    lines = [...lines, ...customStages.flatMap((stage) => stage.lines)];
+
+    const pricedByEstimator = (line: PricingRuleLine) => line.source === 'rule' || line.source.startsWith('custom-item');
+    const missingPriceLines = lines.filter((line) => pricedByEstimator(line) && line.unitPrice <= 0);
     const missingRuleKeys = [...new Set(missingPriceLines.map((line) => line.ruleKey))];
     const requiredRuleKeys = [...new Set(lines
-      .filter((line) => line.source === 'rule')
+      .filter(pricedByEstimator)
       .map((line) => line.ruleKey))];
 
     const localizedConfig = localizeBlueprint(config, locale);
@@ -159,7 +174,7 @@ export class CalculatorService {
           chargeableStages.map((stage) => ({ id: stage.code, durationDays: stage.durationDays ?? null })),
         ).map((item) => [item.id, item.durationDays]))
       : new Map<string, number>();
-    const stages = localizedConfig.defaultStages.map<StageResult>((stage) => {
+    const blueprintStages = localizedConfig.defaultStages.map<StageResult>((stage) => {
       const stageLines = lines
         .filter((line) => line.stageCode === stage.code)
         .map((line) => ({
@@ -184,6 +199,25 @@ export class CalculatorService {
         lines: stageLines,
       };
     }).filter((stage) => stage.lines.length > 0);
+
+    const customStageResults = customStages.map<StageResult>((stage) => {
+      const laborTotal = round2(
+        stage.lines.filter((line) => line.kind === 'labor').reduce((sum, line) => sum + line.lineTotal, 0),
+      );
+      const materialTotal = round2(
+        stage.lines.filter((line) => line.kind === 'material').reduce((sum, line) => sum + line.lineTotal, 0),
+      );
+      return {
+        code: stage.code,
+        name: stage.name,
+        durationDays: null,
+        laborTotal,
+        materialTotal,
+        total: round2(laborTotal + materialTotal),
+        lines: stage.lines,
+      };
+    });
+    const stages = [...blueprintStages, ...customStageResults];
 
     const laborTotal = round2(stages.reduce((sum, stage) => sum + stage.laborTotal, 0));
     const materialTotal = round2(stages.reduce((sum, stage) => sum + stage.materialTotal, 0));
@@ -246,7 +280,7 @@ export class CalculatorService {
         missingRuleKeys,
         requiredCount: requiredRuleKeys.length,
         filledCount: requiredRuleKeys.length - missingRuleKeys.length,
-        complete: missingRuleKeys.length === 0,
+        complete: requiredRuleKeys.length > 0 && missingRuleKeys.length === 0,
       },
       assumptions: {
         accessDifficulty: accessLevel,
@@ -277,6 +311,51 @@ export class CalculatorService {
         ? 'Объёмы рассчитаны системой, цены указаны сметчиком. Документ требует проверки перед использованием как коммерческое предложение.'
         : 'Cantitățile sunt calculate de sistem, iar prețurile sunt indicate de devizier. Documentul trebuie verificat înainte de utilizare ca ofertă comercială.',
     };
+  }
+
+  private buildCustomItemStages(
+    items: CustomEstimateItemDto[],
+    laborMultiplier: number,
+    materialMultiplier: number,
+    includeMaterials: boolean,
+  ): CustomStageLines[] {
+    const ids = new Set<string>();
+    const groups = new Map<string, CustomStageLines>();
+
+    for (const item of items) {
+      if (ids.has(item.id)) throw new BadRequestException(`Duplicate custom item id: ${item.id}`);
+      ids.add(item.id);
+      if (item.kind === 'material' && !includeMaterials) continue;
+
+      const section = item.section.trim();
+      let stage = groups.get(section);
+      if (!stage) {
+        stage = { code: `custom:${groups.size + 1}`, name: section, lines: [] };
+        groups.set(section, stage);
+      }
+
+      const multiplier = item.kind === 'material' ? materialMultiplier : laborMultiplier;
+      const adjustedUnitPriceMinor = Math.round(item.unitPriceMinor * multiplier);
+      const lineTotalMinor = Math.round(item.quantity * adjustedUnitPriceMinor);
+      if (!Number.isSafeInteger(lineTotalMinor)) {
+        throw new BadRequestException(`Custom item total is too large: ${item.id}`);
+      }
+
+      const note = item.note?.trim();
+      stage.lines.push({
+        stageCode: stage.code,
+        ruleKey: `custom:${item.id}`,
+        description: note ? `${item.title.trim()} — ${note}` : item.title.trim(),
+        qty: item.quantity,
+        unit: item.unit,
+        unitPrice: round2(adjustedUnitPriceMinor / 100),
+        lineTotal: round2(lineTotalMinor / 100),
+        source: item.kind === 'service' ? 'custom-item-service' : 'custom-item',
+        kind: item.kind === 'material' ? 'material' : 'labor',
+      });
+    }
+
+    return [...groups.values()];
   }
 
   private buildQuality(
@@ -326,18 +405,18 @@ export class CalculatorService {
     const chargeableStages = this.chargeableStages(config, enabledModules, measurements);
 
     if (customLaborTotal && chargeableStages.length > 0) {
-      const perStage = round2(customLaborTotal / chargeableStages.length);
+      const stageAmounts = distributeCurrencyAmount(customLaborTotal, chargeableStages.length);
       const allowed = new Set(chargeableStages.map((stage) => stage.code));
       return [
         ...output.filter((line) => line.kind === 'material'),
-        ...chargeableStages.filter((stage) => allowed.has(stage.code)).map((stage) => ({
+        ...chargeableStages.filter((stage) => allowed.has(stage.code)).map((stage, index) => ({
           stageCode: stage.code,
           ruleKey: `${stage.code}:custom-labor-total`,
           description: `Cost Lucrări — ${stage.name}`,
           qty: 1,
           unit: 'buc',
-          unitPrice: perStage,
-          lineTotal: perStage,
+          unitPrice: stageAmounts[index]!,
+          lineTotal: stageAmounts[index]!,
           source: 'custom-total-override',
           kind: 'labor' as const,
         })),

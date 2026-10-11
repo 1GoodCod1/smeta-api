@@ -6,6 +6,7 @@ export {
   normalizeRateKey,
   readOptionalPositiveNumber,
   distributeDurationDays,
+  distributeCurrencyAmount,
 } from './shared/pricing-shared.util';
 
 export {
