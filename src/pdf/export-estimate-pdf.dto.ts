@@ -25,6 +25,12 @@ export class PdfBrandingDto {
 
 export class ExportEstimatePdfDto extends CalculateDto {
   @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  @Matches(/^[^\u0000-\u001F\u007F<>]{1,120}$/u)
+  projectTitle?: string;
+
+  @IsOptional()
   @ValidateNested()
   @Type(() => PdfBrandingDto)
   branding?: PdfBrandingDto;

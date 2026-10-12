@@ -15,21 +15,21 @@ const PAGE = {
 } as const;
 
 const COLOR = {
-  ink: '#1B1918',
-  body: '#595451',
-  muted: '#8E8782',
-  line: '#E8DEDA',
-  pale: '#F6F1EE',
-  paper: '#FBF8F5',
-  charcoal: '#242221',
-  blue: '#F4564F',
-  blueDark: '#D9423C',
-  cyan: '#FF7B72',
-  blueTint: '#FDE9E7',
-  coral: '#F4564F',
-  coralSoft: '#FDE9E7',
-  amber: '#9A6842',
-  amberTint: '#FAEFE6',
+  ink: '#11151B',
+  body: '#4F5B67',
+  muted: '#7D8995',
+  line: '#D7E5EA',
+  pale: '#EAF8FB',
+  paper: '#F7FCFD',
+  charcoal: '#111820',
+  blue: '#18B8DF',
+  blueDark: '#078EAF',
+  cyan: '#73DCF2',
+  blueTint: '#DFF7FC',
+  coral: '#18B8DF',
+  coralSoft: '#DFF7FC',
+  amber: '#A66B25',
+  amberTint: '#FFF4E5',
   white: '#FFFFFF',
 } as const;
 
@@ -98,17 +98,18 @@ const COPY = {
 
 @Injectable()
 export class EstimatePdfService {
-  build(result: CalculationResult, locale: Locale, branding: PdfBranding = {}): Promise<Buffer> {
+  build(result: CalculationResult, locale: Locale, branding: PdfBranding = {}, projectTitle?: string): Promise<Buffer> {
     const text = COPY[locale];
     const now = new Date();
     const documentNumber = this.documentNumber(result.category.slug, now);
     const brandName = this.clean(branding.companyName || 'FORMA');
+    const estimateTitle = this.clean(projectTitle || result.category.name);
     const doc = new PDFDocument({
       size: 'A4',
       margin: PAGE.margin,
       bufferPages: true,
       info: {
-        Title: `${text.title} ${documentNumber}`,
+        Title: `${estimateTitle} — ${documentNumber}`,
         Author: brandName,
         Creator: 'FORMA',
       },
@@ -128,7 +129,7 @@ export class EstimatePdfService {
     });
 
     this.drawPageBackground(doc, true);
-    let y = this.drawCoverHeader(doc, result, text, documentNumber, now, locale, branding, brandName);
+    let y = this.drawCoverHeader(doc, result, text, documentNumber, now, locale, branding, brandName, estimateTitle);
 
     const totalDuration = result.stages.reduce((sum, stage) => sum + (stage.durationDays ?? 0), 0);
     y = this.drawMetaStrip(doc, y, [
@@ -192,19 +193,20 @@ export class EstimatePdfService {
     locale: Locale,
     branding: PdfBranding,
     brandName: string,
+    estimateTitle: string,
   ): number {
     const x = PAGE.margin;
     const y = PAGE.margin;
     const width = PAGE.width;
     const height = 154;
 
-    doc.roundedRect(x + 4, y + 6, width, height, 18).fill('#EDE4DF');
+    doc.roundedRect(x + 4, y + 6, width, height, 18).fill('#DDEBF0');
     doc.roundedRect(x, y, width, height, 18).fill(COLOR.white);
     doc.save();
     doc.roundedRect(x, y, width, height, 18).clip();
     doc.circle(x + width + 5, y + 24, 91).fill(COLOR.coralSoft);
-    doc.circle(x + width - 12, y + 20, 60).lineWidth(1).strokeColor('#F7B9B4').stroke();
-    doc.circle(x + width - 12, y + 20, 40).lineWidth(1).strokeColor('#F9CCC8').stroke();
+    doc.circle(x + width - 12, y + 20, 60).lineWidth(1).strokeColor('#9DE7F5').stroke();
+    doc.circle(x + width - 12, y + 20, 40).lineWidth(1).strokeColor('#C5F1F9').stroke();
     doc.rect(x, y, 5, height).fill(COLOR.coral);
     doc.restore();
 
@@ -239,13 +241,18 @@ export class EstimatePdfService {
     doc.text(`${text.date}: ${this.formatDate(now, locale)}`, x + 304, y + 38, { width: 174, align: 'right' });
 
     doc.fillColor(COLOR.ink).font('SmetaBold');
-    const title = this.clean(result.category.name);
+    const title = estimateTitle;
     const size = this.fitFont(doc, title, 30, 19, 350);
     doc.fontSize(size).text(title, x + 20, y + 87, { width: 355, lineBreak: false, ellipsis: true });
 
     const status = text[result.quality.status];
+    const statusColor = result.quality.status === 'ready'
+      ? COLOR.blue
+      : result.quality.status === 'review'
+        ? COLOR.amber
+        : COLOR.muted;
     doc.roundedRect(x + 389, y + 91, 99, 31, 10).fill(COLOR.charcoal);
-    doc.circle(x + 404, y + 106.5, 3.2).fill(result.quality.status === 'draft' ? '#FFB15A' : COLOR.coral);
+    doc.circle(x + 404, y + 106.5, 3.2).fill(statusColor);
     doc.fillColor(COLOR.white).font('SmetaBold').fontSize(7).text(status.toUpperCase(), x + 412, y + 102, {
       width: 66,
       align: 'center',
@@ -259,7 +266,7 @@ export class EstimatePdfService {
     doc.save();
     doc.translate(PAGE.margin + 20, PAGE.margin + 20).scale(0.8);
     doc.path('M8 8.8A3.8 3.8 0 0 1 11.8 5h23.5L41 10.7v5.8H19v6.2h17v9.6H19V43h-7.2A3.8 3.8 0 0 1 8 39.2V8.8Z').fill(COLOR.coral);
-    doc.path('M35.3 5 41 10.7h-5.7V5Z').fill('#A9322D');
+    doc.path('M35.3 5 41 10.7h-5.7V5Z').fill('#067693');
     doc.path('M12.5 11.2h12.8M12.5 15.8h7.8M12.5 36.2v2.2M16.2 36.2v2.2')
       .lineWidth(1.65).lineCap('round').strokeColor(COLOR.white).stroke();
     doc.restore();
@@ -282,13 +289,9 @@ export class EstimatePdfService {
     });
   }
 
-  private drawPageBackground(doc: PDFKit.PDFDocument, cover: boolean): void {
+  private drawPageBackground(doc: PDFKit.PDFDocument, _cover: boolean): void {
     doc.save();
     doc.rect(0, 0, doc.page.width, doc.page.height).fill(COLOR.paper);
-    doc.fillOpacity(cover ? 0.72 : 0.42);
-    doc.circle(doc.page.width + 8, cover ? 98 : 34, cover ? 142 : 94).fill('#FBE3E0');
-    doc.circle(-30, doc.page.height - 25, cover ? 105 : 72).fill('#F3EAE5');
-    doc.fillOpacity(1);
     doc.restore();
   }
 
@@ -318,12 +321,12 @@ export class EstimatePdfService {
     result: CalculationResult,
     text: (typeof COPY)[Locale],
   ): number {
-    doc.roundedRect(PAGE.margin, y, PAGE.width, 42, 12).fill('#F1EBE7');
+    doc.roundedRect(PAGE.margin, y, PAGE.width, 42, 12).fill('#EAF8FB');
     doc.fillColor(COLOR.body).font('SmetaBold').fontSize(7.5).text(text.completeness.toUpperCase(), PAGE.margin + 14, y + 11, { lineBreak: false });
     doc.fillColor(COLOR.blueDark).font('SmetaBold').fontSize(9.5).text(`${result.quality.score}%`, PAGE.margin + PAGE.width - 57, y + 10, {
       width: 43, align: 'right', lineBreak: false,
     });
-    doc.roundedRect(PAGE.margin + 14, y + 27, PAGE.width - 28, 4, 2).fill('#DDD4CF');
+    doc.roundedRect(PAGE.margin + 14, y + 27, PAGE.width - 28, 4, 2).fill('#D2E4E9');
     doc.roundedRect(PAGE.margin + 14, y + 27, (PAGE.width - 28) * (result.quality.score / 100), 4, 2).fill(COLOR.coral);
     return y + 54;
   }
@@ -335,14 +338,14 @@ export class EstimatePdfService {
     text: (typeof COPY)[Locale],
   ): number {
     const gradient = doc.linearGradient(PAGE.margin, y, PAGE.margin + PAGE.width, y + 72);
-    gradient.stop(0, '#201E1D').stop(0.68, '#2D2927').stop(1, '#3B302E');
+    gradient.stop(0, '#10161B').stop(0.68, '#14252C').stop(1, '#173C47');
     doc.roundedRect(PAGE.margin, y, PAGE.width, 80, 16).fill(gradient);
     doc.save();
     doc.roundedRect(PAGE.margin, y, PAGE.width, 80, 16).clip();
-    doc.circle(PAGE.margin + PAGE.width + 2, y - 5, 82).fill('#5A3532');
+    doc.circle(PAGE.margin + PAGE.width + 2, y - 5, 82).fill('#135A6A');
     doc.circle(PAGE.margin + PAGE.width - 6, y - 9, 48).fill(COLOR.coral);
     doc.restore();
-    doc.fillColor('#F7AAA4').font('SmetaBold').fontSize(6.8).text(text.total.toUpperCase(), PAGE.margin + 18, y + 15, { lineBreak: false, characterSpacing: 0.7 });
+    doc.fillColor('#8FE5F5').font('SmetaBold').fontSize(6.8).text(text.total.toUpperCase(), PAGE.margin + 18, y + 15, { lineBreak: false, characterSpacing: 0.7 });
     doc.fillColor(COLOR.white).font('SmetaBold').fontSize(22).text(this.formatMoney(result.totals.grandTotalWithVat), PAGE.margin + 18, y + 34, {
       width: 220,
       lineBreak: false,
@@ -354,7 +357,7 @@ export class EstimatePdfService {
     ] as const;
     details.forEach(([label, value], index) => {
       const x = PAGE.margin + 270 + index * 78;
-      doc.fillColor('#CFC5C0').font('SmetaRegular').fontSize(6.3).text(label, x, y + 22, { width: 70, lineBreak: false });
+      doc.fillColor('#B9CDD3').font('SmetaRegular').fontSize(6.3).text(label, x, y + 22, { width: 70, lineBreak: false });
       doc.fillColor(COLOR.white).font('SmetaBold').fontSize(7.8).text(this.formatMoney(value), x, y + 40, { width: 70, lineBreak: false, ellipsis: true });
     });
     return y + 96;
@@ -424,7 +427,7 @@ export class EstimatePdfService {
     text: (typeof COPY)[Locale],
     locale: Locale,
   ): number {
-    if (index % 2 === 1) doc.roundedRect(PAGE.margin, y + 1, PAGE.width, height - 2, 7).fill('#F7F1EE');
+    if (index % 2 === 1) doc.roundedRect(PAGE.margin, y + 1, PAGE.width, height - 2, 7).fill('#F1F8FA');
     doc.fillColor(COLOR.muted).font('SmetaRegular').fontSize(7.4).text(String(index + 1), PAGE.margin + 6, y + 9, { width: 18, lineBreak: false });
     doc.fillColor(COLOR.ink).font('SmetaRegular').fontSize(8.2).text(this.clean(line.description), PAGE.margin + 28, y + 7, { width: 194, lineGap: 1 });
     doc.fillColor(line.kind === 'labor' ? COLOR.blueDark : COLOR.amber).font('SmetaBold').fontSize(6.2).text(
@@ -466,7 +469,7 @@ export class EstimatePdfService {
       y += 18;
     }
     const gradient = doc.linearGradient(x, y + 3, x + boxWidth, y + 37);
-    gradient.stop(0, COLOR.charcoal).stop(0.72, '#3A2E2C').stop(1, COLOR.coral);
+    gradient.stop(0, COLOR.charcoal).stop(0.72, '#123844').stop(1, COLOR.coral);
     doc.roundedRect(x + 9, y + 3, boxWidth - 18, 38, 10).fill(gradient);
     doc.fillColor(COLOR.white).font('SmetaBold').fontSize(8.5).text(text.total, x + 22, y + 17, { width: 105, lineBreak: false });
     doc.fontSize(11).text(this.formatMoney(result.totals.grandTotalWithVat), x + 118, y + 15, { width: boxWidth - 140, align: 'right', lineBreak: false });

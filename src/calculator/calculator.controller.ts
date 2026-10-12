@@ -58,13 +58,19 @@ export class CalculatorController {
         ? 'Completați toate prețurile utilizate înainte de exportul PDF.'
         : 'Перед экспортом PDF заполните все используемые цены сметчика.');
     }
-    const buffer = await this.pdf.build(result, input.locale ?? 'ru', branding);
+    const projectTitle = input.projectTitle?.normalize('NFC').replace(/\s+/g, ' ').trim() || undefined;
+    const buffer = await this.pdf.build(result, input.locale ?? 'ru', branding, projectTitle);
     const date = new Date().toISOString().slice(0, 10);
     const filename = `forma-${result.category.slug}-${date}.pdf`;
+    const displayFilename = `${projectTitle || result.category.name}-${date}.pdf`
+      .replace(/[\\/:*?"<>|]/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const encodedFilename = encodeURIComponent(displayFilename).replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
 
     response.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Disposition': `attachment; filename="${filename}"; filename*=UTF-8''${encodedFilename}`,
       'Content-Length': String(buffer.length),
       'Cache-Control': 'private, no-store, max-age=0',
       'X-Content-Type-Options': 'nosniff',

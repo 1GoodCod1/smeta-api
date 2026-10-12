@@ -22,7 +22,7 @@ describe('EstimatePdfService', () => {
     });
 
     const logo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP8EKTPwMDAxAAGABI3AXUK+U74AAAAAElFTkSuQmCC', 'base64');
-    const pdf = await new EstimatePdfService().build(result, 'ru', { companyName: 'Test Company', logo });
+    const pdf = await new EstimatePdfService().build(result, 'ru', { companyName: 'Test Company', logo }, 'Бизнес-центр Nord');
 
     expect(pdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
     expect(pdf.length).toBeGreaterThan(20_000);
