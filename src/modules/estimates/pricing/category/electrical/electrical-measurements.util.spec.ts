@@ -102,4 +102,69 @@ describe('electrical measurements (elektrika)', () => {
       testingUnits: 1,
     });
   });
+
+  it('derives a Lite project only from entered points and measured totals', () => {
+    const result = deriveElektrikaMeasurements(null, {
+      electricalProject: {
+        version: 1,
+        mode: 'simple',
+        objectType: 'apartment',
+        workType: 'replacement',
+        scope: 'internal',
+        locality: 'Chișinău',
+        outsideCityKm: 0,
+        supplyType: 'single_phase',
+        contractedPowerKw: 7,
+        measuredCableLengthM: 75,
+        measuredChasingLengthM: 20,
+        demolitionLengthM: 30,
+        coreDrillingCount: 2,
+        panelCount: 1,
+        panelModules: 24,
+        stabilizerCount: 0,
+        groundingCount: 0,
+        includeTesting: true,
+        includeDocumentation: false,
+        rooms: [{ id: 'kitchen', name: 'Кухня', type: 'kitchen', devices: [
+          { id: 'sockets', type: 'socket', count: 6, includeInstallation: true, dedicatedLine: false, powerKw: 0 },
+          { id: 'cooktop', type: 'cooktop', count: 1, includeInstallation: true, dedicatedLine: true, powerKw: 6 },
+        ] }],
+        circuits: [],
+      },
+    }, {});
+
+    expect(result).toMatchObject({ cableLengthM: 75, wallChasingM: 20, cableReplaceLengthM: 30, socketCount: 6, lowVoltageLineCount: 1, panelCount: 1, panelModules: 24, testingUnits: 1, projectUnits: 0 });
+  });
+
+  it('uses explicit Pro circuits and never guesses cable length or section', () => {
+    const result = deriveElektrikaMeasurements(null, {
+      electricalProject: {
+        version: 1,
+        mode: 'professional',
+        objectType: 'house', workType: 'new', scope: 'internal', locality: 'Orhei', outsideCityKm: 0,
+        supplyType: 'three_phase', contractedPowerKw: 15, measuredCableLengthM: 999, measuredChasingLengthM: 999, demolitionLengthM: 999,
+        coreDrillingCount: 0, panelCount: 0, panelModules: 0, stabilizerCount: 0, groundingCount: 0, includeTesting: false, includeDocumentation: true,
+        rooms: [],
+        circuits: [
+          { id: '1', name: 'Prize', roomId: '', purpose: 'sockets', phase: 'l1', cableType: 'NYM', cableCores: 3, cableSectionMm2: 2.5, lengthM: 18, demolitionLengthM: 4, chasingLengthM: 10, wallMaterial: 'brick' },
+          { id: '2', name: 'Plită', roomId: '', purpose: 'dedicated', phase: 'three_phase', cableType: 'NYM', cableCores: 5, cableSectionMm2: 4, lengthM: 12, demolitionLengthM: 0, chasingLengthM: 8, wallMaterial: 'brick' },
+        ],
+      },
+    }, {});
+
+    expect(result).toMatchObject({ cableLengthM: 30, cableLengthMLabor: 30, wallChasingM: 18, cableReplaceLengthM: 4, lowVoltageLineCount: 1, testingUnits: 0, projectUnits: 1 });
+  });
+
+  it('does not add a testing charge to a blank structured project', () => {
+    const result = deriveElektrikaMeasurements(null, {
+      electricalProject: {
+        version: 1, mode: 'simple', objectType: 'apartment', workType: 'replacement', scope: 'internal', locality: 'Chișinău', outsideCityKm: 0,
+        supplyType: 'unknown', contractedPowerKw: 0, measuredCableLengthM: 0, measuredChasingLengthM: 0, demolitionLengthM: 0, coreDrillingCount: 0,
+        panelCount: 0, panelModules: 0, stabilizerCount: 0, groundingCount: 0, includeTesting: true, includeDocumentation: false,
+        rooms: [], circuits: [],
+      },
+    }, {});
+
+    expect(result.testingUnits).toBe(0);
+  });
 });

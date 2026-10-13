@@ -18,6 +18,7 @@ import { BLUEPRINT_RU_IT_WEB } from './blueprint-ru.it-web';
 import { BLUEPRINT_RU_SOLAR } from './blueprint-ru.solar';
 import { BLUEPRINT_RU_CONSTRUCTION } from './blueprint-ru.construction';
 import { BLUEPRINT_RU_PAVAJ } from './blueprint-ru.pavaj';
+import { BLUEPRINT_RU_PLUMBING } from './blueprint-ru.plumbing';
 import { PROFESSIONAL_BLUEPRINT_RU } from '../estimate-blueprints/professional-extensions';
 const BLUEPRINT_RU_STAGES: Record<string, string> = {
   'Montaj unități': 'Монтаж блоков',
@@ -181,6 +182,7 @@ const BLUEPRINT_RU_STAGES: Record<string, string> = {
   'Demontare ferestre vechi — lucrări': 'Демонтаж старых окон — работы',
   'Demontare uși vechi — lucrări': 'Демонтаж старых дверей — работы',
   'Deplasare, măsurători și ofertare': 'Выезд, замеры и подготовка предложения',
+  'Deplasare facturabilă în afara localității': 'Оплачиваемый выезд за пределы населённого пункта',
   'Etanșare standard cu spumă': 'Стандартная герметизация пеной',
   'Etanșarea rosturilor cu spumă — lucrări': 'Герметизация швов пеной — работы',
   'Finisare spaleți interiori': 'Отделка внутренних откосов',
@@ -250,6 +252,7 @@ export const BLUEPRINT_RU: Record<string, string> = {
   ...BLUEPRINT_RU_SOLAR,
   ...BLUEPRINT_RU_CONSTRUCTION,
   ...BLUEPRINT_RU_PAVAJ,
+  ...BLUEPRINT_RU_PLUMBING,
   ...PROFESSIONAL_BLUEPRINT_RU,
   'Burlane și accesorii — material': 'Водосточные трубы и комплектующие — материал',
   'Coame metalice (material)': 'Металлические коньковые элементы — материал',

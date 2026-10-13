@@ -99,4 +99,24 @@ describe('fatade blueprint invariants', () => {
       'facadeRepairAreaExceedsFacade',
     ]));
   });
+
+  it('audits structured facade zones independently', () => {
+    const diagnostic = {
+      facadeProject: {
+        version: 1, mode: 'professional', objectType: 'house', workType: 'repair', locality: 'Orhei', outsideCityKm: 0, handoverIncluded: false,
+        zones: [{ id: '1', name: 'Nord', type: 'north', lengthM: 10, heightM: 3, openingsAreaM2: 35, grossAreaM2: 30, netAreaM2: 32, insulationThicknessCm: 0, dowelQty: 0, works: [
+          { id: 'i', type: 'insulation', quantity: 30, note: '' },
+          { id: 'm', type: 'mesh', quantity: 20, note: '' },
+          { id: 'p', type: 'painting', quantity: 40, note: '' },
+          { id: 'z', type: 'repairs', quantity: 0, note: '' },
+        ] }],
+      },
+      enabledWorkModules: ['insulation','mesh','painting','repairs'],
+    };
+    const warnings = runSanityChecks('fatade', { facadeArea: 32, insulationArea: 30, meshArea: 20, paintingArea: 40 }, diagnostic, fatadeBlueprint);
+    expect(warnings.map((warning) => warning.key)).toEqual(expect.arrayContaining([
+      'facadeInvalidGeometry', 'facadeWorkWithoutQuantity', 'facadeInsulationThicknessMissing',
+      'facadeInsulationFixingsMissing', 'facadeReinforcementMissing', 'facadeFinishAreaExceedsFacade',
+    ]));
+  });
 });

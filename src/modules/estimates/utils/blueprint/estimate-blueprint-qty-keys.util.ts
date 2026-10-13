@@ -9,7 +9,7 @@ export const GLOBAL_PLAN_DERIVED_QTY_KEYS = new Set<string>([
   'pavementArea', 'borderLengthM',
 ]);
 
-export function buildSampleDiagnosticAnswers(config: EstimateBlueprintConfig): Record<string, unknown> {
+export function buildSampleDiagnosticAnswers(config: EstimateBlueprintConfig, slug?: string): Record<string, unknown> {
   const diagnostic: Record<string, unknown> = {};
   for (const field of config.customFields ?? []) {
     if (field.type === 'boolean') diagnostic[field.key] = true;
@@ -21,6 +21,31 @@ export function buildSampleDiagnosticAnswers(config: EstimateBlueprintConfig): R
     } else if (field.type === 'select') {
       diagnostic[field.key] = field.options?.[0] ?? field.defaultValue ?? '';
     } else diagnostic[field.key] = field.defaultValue ?? 'sample';
+  }
+  if (slug === 'santehnika') {
+    diagnostic.plumbingProject = {
+      version: 1,
+      mode: 'professional',
+      objectType: 'apartment',
+      workType: 'replacement',
+      locality: 'Chișinău',
+      outsideCityKm: 1,
+      waterSource: 'central',
+      sewerType: 'central',
+      hotWaterSource: 'central',
+      includeTesting: true,
+      includeFlushing: true,
+      zones: [{
+        id: 'sample-zone',
+        name: 'Baie',
+        type: 'bathroom',
+        fixtures: [{ id: 'sample-fixture', type: 'basin', count: 1, includeInstallation: true, includeConnections: true, includeMixer: true }],
+        routes: [
+          { id: 'sample-water', system: 'cold', material: 'ppr', diameterMm: 20, lengthM: 1, demolitionLengthM: 1, fittingsCount: 1, installation: 'concealed', wallMaterial: 'brick' },
+          { id: 'sample-drain', system: 'drain', material: 'pvc', diameterMm: 50, lengthM: 1, demolitionLengthM: 1, fittingsCount: 0, installation: 'exposed', wallMaterial: 'none' },
+        ],
+      }],
+    };
   }
   return mergeEnabledWorkModulesIntoDiagnostic(diagnostic, config);
 }

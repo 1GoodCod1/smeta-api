@@ -1,5 +1,10 @@
 import type { MeasurementMap } from '../../pricing/pricing-engine.service';
 import type { EstimateBlueprintConfig } from '../../../../../prisma/estimates/estimate-blueprint-config.types';
+import { readPlumbingProject } from '../../pricing/category/plumbing/plumbing-project';
+import { readElectricalProject } from '../../pricing/category/electrical/electrical-project';
+import { readFinishingProject } from '../../pricing/category/finishing/finishing-project';
+import { readFacadeProject } from '../../pricing/category/facade/facade-project';
+import { readClimateProject } from '../../pricing/category/climate/climate-project';
 
 export type SanityWarningSeverity = 'info' | 'warning';
 
@@ -39,9 +44,251 @@ function readEnabledModules(d: Record<string, unknown>): string[] | null {
 }
 
 const CHECKS_BY_SLUG: Record<string, Check[]> = {
-  elektrika: [],
-  santehnika: [],
-  clima: [],
+  elektrika: [
+    {
+      key: 'electricalProjectHasNoRooms',
+      severity: 'warning',
+      test: (_m, d) => {
+        const project = readElectricalProject(d.electricalProject);
+        return project && project.rooms.length === 0 ? 'Adăugați cel puțin o încăpere.' : null;
+      },
+    },
+    {
+      key: 'electricalEmptyRoom',
+      severity: 'warning',
+      test: (_m, d) => {
+        const empty = readElectricalProject(d.electricalProject)?.rooms.filter((room) => room.devices.length === 0) ?? [];
+        return empty.length ? { message: `Încăperi fără puncte: ${empty.map((room) => room.name).join(', ')}.`, params: { rooms: empty.map((room) => room.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'electricalPointsWithoutCable',
+      severity: 'warning',
+      test: (m, d) => readElectricalProject(d.electricalProject) && (m.electricPoints ?? 0) > 0 && (m.cableLengthM ?? 0) <= 0
+        ? 'Sunt puncte electrice, dar lungimea măsurată a cablului este 0.' : null,
+    },
+    {
+      key: 'electricalCircuitIncomplete',
+      severity: 'warning',
+      test: (_m, d) => {
+        const project = readElectricalProject(d.electricalProject);
+        if (!project || project.mode !== 'professional') return null;
+        const count = project.circuits.filter((circuit) => circuit.lengthM <= 0 || circuit.cableSectionMm2 <= 0 || !circuit.cableType).length;
+        return count ? { message: `Circuite fără lungime, tip sau secțiune confirmată: ${count}.`, params: { count } } : null;
+      },
+    },
+    {
+      key: 'electricalPanelModulesWithoutPanel',
+      severity: 'warning',
+      test: (_m, d) => {
+        const project = readElectricalProject(d.electricalProject);
+        return project && project.panelModules > 0 && project.panelCount <= 0 ? 'Sunt indicate module de tablou, dar numărul tablourilor este 0.' : null;
+      },
+    },
+    {
+      key: 'electricalDeclaredLoadExceedsContract',
+      severity: 'warning',
+      test: (m) => (m.electricalContractedPowerKw ?? 0) > 0 && (m.electricalDeclaredLoadKw ?? 0) > (m.electricalContractedPowerKw ?? 0)
+        ? { message: 'Puterea însumată a receptoarelor depășește puterea contractată. Verificați simultaneitatea și proiectul.', params: { declared: m.electricalDeclaredLoadKw, contracted: m.electricalContractedPowerKw } }
+        : null,
+    },
+    {
+      key: 'electricalOperatorScopeReview',
+      severity: 'info',
+      test: (_m, d) => {
+        const project = readElectricalProject(d.electricalProject);
+        return project && project.scope !== 'internal' ? 'Racordarea nouă sau majorarea puterii necesită condițiile și actele operatorului de rețea.' : null;
+      },
+    },
+  ],
+  santehnika: [
+    {
+      key: 'plumbingProjectHasNoZones',
+      severity: 'warning',
+      test: (_m, d) => {
+        const project = readPlumbingProject(d.plumbingProject);
+        return project && project.zones.length === 0
+          ? 'Adăugați cel puțin o încăpere sau zonă sanitară.'
+          : null;
+      },
+    },
+    {
+      key: 'plumbingEmptyZone',
+      severity: 'warning',
+      test: (_m, d) => {
+        const project = readPlumbingProject(d.plumbingProject);
+        const empty = project?.zones.filter((zone) => zone.fixtures.length === 0 && zone.routes.length === 0) ?? [];
+        return empty.length
+          ? { message: `Zone fără obiecte sau trasee: ${empty.map((zone) => zone.name).join(', ')}.`, params: { zones: empty.map((zone) => zone.name).join(', ') } }
+          : null;
+      },
+    },
+    {
+      key: 'plumbingWaterConnectionsWithoutRoute',
+      severity: 'warning',
+      test: (m, d) => readPlumbingProject(d.plumbingProject)
+        && (m.detailedWaterConnectionCount ?? 0) > 0
+        && (m.detailedPipeLengthM ?? 0) <= 0
+        ? 'Sunt puncte de apă, dar nu este introdus niciun traseu de alimentare.'
+        : null,
+    },
+    {
+      key: 'plumbingDrainConnectionsWithoutRoute',
+      severity: 'warning',
+      test: (m, d) => readPlumbingProject(d.plumbingProject)
+        && (m.detailedDrainConnectionCount ?? 0) > 0
+        && (m.detailedDrainLengthM ?? 0) <= 0
+        ? 'Sunt racorduri de canalizare, dar nu este introdus niciun traseu de canalizare.'
+        : null,
+    },
+    {
+      key: 'plumbingRouteMissingDiameter',
+      severity: 'warning',
+      test: (_m, d) => {
+        const project = readPlumbingProject(d.plumbingProject);
+        const count = project?.zones.flatMap((zone) => zone.routes)
+          .filter((route) => route.lengthM > 0 && route.diameterMm <= 0).length ?? 0;
+        return count > 0
+          ? { message: `Trasee fără diametru confirmat: ${count}.`, params: { count } }
+          : null;
+      },
+    },
+    {
+      key: 'plumbingMeterRequiresOperatorCheck',
+      severity: 'info',
+      test: (m) => (m.waterMeterCount ?? 0) > 0
+        ? 'Pentru contor verificați cerințele operatorului, sigilarea și aprobările necesare.'
+        : null,
+    },
+    {
+      key: 'plumbingWellOrSepticNeedsManualReview',
+      severity: 'info',
+      test: (_m, d) => {
+        const project = readPlumbingProject(d.plumbingProject);
+        return project && (project.waterSource === 'well' || project.sewerType === 'septic')
+          ? 'Sursa autonomă de apă sau fosa septică necesită verificarea manuală a schemei și echipamentelor.'
+          : null;
+      },
+    },
+  ],
+  clima: [
+    {
+      key: 'climateProjectHasNoSystems',
+      severity: 'warning',
+      test: (_m, d) => {
+        const project = readClimateProject(d.climateProject);
+        return project && project.systems.length === 0 ? 'Adăugați cel puțin un sistem de climatizare.' : null;
+      },
+    },
+    {
+      key: 'climateEmptySystem',
+      severity: 'warning',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => !system.installationIncluded && system.commissioningCount <= 0 && system.maintenanceCount <= 0 && system.pumpCount <= 0 && system.additionalRefrigerantKg <= 0 && !system.routes.some((route) => route.refrigerantLengthM > 0 || route.drainLengthM > 0 || route.wallCoreDrillingCount > 0 || route.heightWorkHours > 0)) ?? [];
+        return systems.length ? { message: `Sisteme fără lucrări: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climateCapacityMissing',
+      severity: 'warning',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => system.installationIncluded && system.capacityKw <= 0) ?? [];
+        return systems.length ? { message: `Puterea selectată nu este indicată: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climateUnitConfigurationInvalid',
+      severity: 'warning',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => system.installationIncluded && (
+          (system.type === 'split' && (system.indoorUnitCount !== 1 || system.outdoorUnitCount !== 1)) ||
+          (system.type === 'multi_split' && (system.indoorUnitCount < 2 || system.outdoorUnitCount < 1)) ||
+          (system.type === 'heat_pump' && (system.indoorUnitCount < 1 || system.outdoorUnitCount < 1))
+        )) ?? [];
+        return systems.length ? { message: `Configurația unităților necesită verificare: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climateRouteMissing',
+      severity: 'warning',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => system.installationIncluded && !system.routes.some((route) => route.refrigerantLengthM > 0)) ?? [];
+        return systems.length ? { message: `Lipsește lungimea traseului frigorific: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climateDrainMissing',
+      severity: 'warning',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => system.installationIncluded && system.indoorUnitCount > 0 && !system.routes.some((route) => route.drainLengthM > 0) && system.pumpCount <= 0) ?? [];
+        return systems.length ? { message: `Nu este indicat drenajul condensului: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climateCommissioningMissing',
+      severity: 'warning',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => system.installationIncluded && system.commissioningCount <= 0) ?? [];
+        return systems.length ? { message: `Nu este inclusă punerea în funcțiune: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climateRefrigerantUnknown',
+      severity: 'warning',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => system.installationIncluded && system.refrigerant === 'unknown') ?? [];
+        return systems.length ? { message: `Agentul frigorific nu este indicat: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climateCertifiedOperatorMissing',
+      severity: 'warning',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => ['r32','r410a'].includes(system.refrigerant) && !system.certifiedOperatorConfirmed) ?? [];
+        return systems.length ? { message: `Nu este confirmat operatorul atestat pentru gaze F: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climateCommissioningChecksIncomplete',
+      severity: 'warning',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => system.commissioningCount > 0 && (!system.leakTestConfirmed || !system.vacuumConfirmed)) ?? [];
+        return systems.length ? { message: `Lipsesc confirmările de etanșeitate sau vacuumare: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climateDrainTestMissing',
+      severity: 'warning',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => (system.pumpCount > 0 || system.routes.some((route) => route.drainLengthM > 0)) && !system.drainTestConfirmed) ?? [];
+        return systems.length ? { message: `Testul drenajului nu este confirmat: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climatePlacementReviewMissing',
+      severity: 'info',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => system.installationIncluded && !system.placementReviewed) ?? [];
+        return systems.length ? { message: `Nu sunt verificate amplasarea unității exterioare și necesitatea aprobărilor: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climatePowerSupplyUnconfirmed',
+      severity: 'info',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => system.installationIncluded && !system.powerSupplyConfirmed) ?? [];
+        return systems.length ? { message: `Alimentarea și protecția electrică nu sunt confirmate: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'climateHeightAccessIncomplete',
+      severity: 'warning',
+      test: (_m, d) => {
+        const systems = readClimateProject(d.climateProject)?.systems.filter((system) => ['lift','rope'].includes(system.access) && !system.routes.some((route) => route.heightWorkHours > 0)) ?? [];
+        return systems.length ? { message: `Accesul la înălțime este selectat fără ore de lucru: ${systems.map((system) => system.name).join(', ')}.`, params: { systems: systems.map((system) => system.name).join(', ') } } : null;
+      },
+    },
+  ],
   'panouri-solare': [
     {
       key: 'solarPowerConversionMissing',
@@ -110,9 +357,61 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
   ],
   fatade: [
     {
+      key: 'facadeProjectHasNoZones',
+      severity: 'warning',
+      test: (_m, d) => {
+        const project = readFacadeProject(d.facadeProject);
+        return project && project.zones.length === 0 ? 'Adăugați cel puțin o latură sau zonă de fațadă.' : null;
+      },
+    },
+    {
+      key: 'facadeEmptyZone',
+      severity: 'warning',
+      test: (_m, d) => {
+        const zones = readFacadeProject(d.facadeProject)?.zones.filter((zone) => zone.works.length === 0) ?? [];
+        return zones.length ? { message: `Zone fără lucrări: ${zones.map((zone) => zone.name).join(', ')}.`, params: { zones: zones.map((zone) => zone.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'facadeInvalidGeometry',
+      severity: 'warning',
+      test: (_m, d) => {
+        const zones = readFacadeProject(d.facadeProject)?.zones.filter((zone) => zone.openingsAreaM2 > zone.grossAreaM2 || zone.netAreaM2 > zone.grossAreaM2) ?? [];
+        return zones.length ? { message: `Golurile sau suprafața netă depășesc suprafața brută: ${zones.map((zone) => zone.name).join(', ')}.`, params: { zones: zones.map((zone) => zone.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'facadeWorkWithoutQuantity',
+      severity: 'warning',
+      test: (_m, d) => {
+        const count = readFacadeProject(d.facadeProject)?.zones.flatMap((zone) => zone.works).filter((work) => work.quantity <= 0).length ?? 0;
+        return count ? { message: `Poziții de fațadă fără cantitate: ${count}.`, params: { count } } : null;
+      },
+    },
+    {
+      key: 'facadeWorkWithoutMeasuredArea',
+      severity: 'warning',
+      test: (_m, d) => {
+        const areaWorks = new Set(['demolition','preparation','repairs','insulation','mesh','decorative_plaster','painting','plinth']);
+        const zones = readFacadeProject(d.facadeProject)?.zones.filter((zone) => zone.netAreaM2 <= 0 && zone.works.some((work) => areaWorks.has(work.type) && work.quantity > 0)) ?? [];
+        return zones.length ? { message: `Sunt lucrări pe suprafață, dar lipsește suprafața netă măsurată: ${zones.map((zone) => zone.name).join(', ')}.`, params: { zones: zones.map((zone) => zone.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'facadeInsulationFixingsMissing',
+      severity: 'warning',
+      test: (_m, d) => {
+        const zones = readFacadeProject(d.facadeProject)?.zones.filter((zone) => zone.works.some((work) => work.type === 'insulation' && work.quantity > 0) && zone.dowelQty <= 0) ?? [];
+        return zones.length ? { message: `Nu este confirmat numărul diblurilor: ${zones.map((zone) => zone.name).join(', ')}.`, params: { zones: zones.map((zone) => zone.name).join(', ') } } : null;
+      },
+    },
+    {
       key: 'facadeInsulationThicknessMissing',
       severity: 'warning',
       test: (m, d) => {
+        const project = readFacadeProject(d.facadeProject);
+        if (project) return project.zones.some((zone) => zone.works.some((work) => work.type === 'insulation' && work.quantity > 0) && zone.insulationThicknessCm <= 0)
+          ? 'Pentru termoizolație indicați grosimea proiectată; sistemul nu presupune automat o grosime.' : null;
         if (!readEnabledModules(d)?.includes('insulation')) return null;
         return (m.facadeArea ?? 0) > 0 && (m.insulationThicknessCm ?? 0) <= 0
           ? 'Pentru termoizolație indicați grosimea proiectată; sistemul nu presupune automat o grosime.'
@@ -123,6 +422,15 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
       key: 'facadeReinforcementMissing',
       severity: 'warning',
       test: (m, d) => {
+        const project = readFacadeProject(d.facadeProject);
+        if (project) {
+          const incomplete = project.zones.filter((zone) => {
+            const insulation = zone.works.filter((work) => work.type === 'insulation').reduce((sum, work) => sum + work.quantity, 0);
+            const mesh = zone.works.filter((work) => work.type === 'mesh').reduce((sum, work) => sum + work.quantity, 0);
+            return insulation > 0 && mesh < insulation;
+          });
+          return incomplete.length ? { message: `Stratul de armare nu acoperă termoizolația: ${incomplete.map((zone) => zone.name).join(', ')}.`, params: { zones: incomplete.map((zone) => zone.name).join(', ') } } : null;
+        }
         const enabled = readEnabledModules(d);
         if (!enabled?.includes('insulation') || (m.facadeArea ?? 0) <= 0) return null;
         return enabled.includes('mesh') && (m.meshArea ?? 0) >= (m.facadeArea ?? 0)
@@ -134,6 +442,17 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
       key: 'facadeFinishAreaExceedsFacade',
       severity: 'warning',
       test: (m, d) => {
+        const project = readFacadeProject(d.facadeProject);
+        if (project) {
+          const zones = project.zones.filter((zone) => {
+            const decorative = zone.works.filter((work) => work.type === 'decorative_plaster').reduce((sum, work) => sum + work.quantity, 0);
+            const painting = zone.works.filter((work) => work.type === 'painting').reduce((sum, work) => sum + work.quantity, 0);
+            return zone.netAreaM2 > 0 && Math.max(decorative, painting) > zone.netAreaM2;
+          });
+          if (!zones.length) return null;
+          const params: SanityWarningParams = { zones: zones.map((zone) => zone.name).join(', ') };
+          return { message: `Finisajul depășește suprafața netă: ${params.zones}.`, params };
+        }
         const enabled = readEnabledModules(d);
         const facadeArea = m.facadeArea ?? 0;
         if (facadeArea <= 0) return null;
@@ -152,6 +471,13 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
       key: 'facadeRepairAreaExceedsFacade',
       severity: 'warning',
       test: (m, d) => {
+        const project = readFacadeProject(d.facadeProject);
+        if (project) {
+          const zones = project.zones.filter((zone) => zone.netAreaM2 > 0 && zone.works.filter((work) => work.type === 'repairs').reduce((sum, work) => sum + work.quantity, 0) > zone.netAreaM2);
+          if (!zones.length) return null;
+          const params: SanityWarningParams = { zones: zones.map((zone) => zone.name).join(', ') };
+          return { message: `Reparațiile depășesc suprafața netă: ${params.zones}.`, params };
+        }
         if (!readEnabledModules(d)?.includes('repairs')) return null;
         const facadeArea = m.facadeArea ?? 0;
         const repairArea = m.repairArea ?? 0;
@@ -294,7 +620,72 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
     },
   ],
   constructii: [],
-  'lucrari-finisaj': [],
+  'lucrari-finisaj': [
+    {
+      key: 'finishingProjectHasNoRooms',
+      severity: 'warning',
+      test: (_m, d) => {
+        const project = readFinishingProject(d.finishingProject);
+        return project && project.rooms.length === 0 ? 'Adăugați cel puțin o încăpere.' : null;
+      },
+    },
+    {
+      key: 'finishingEmptyRoom',
+      severity: 'warning',
+      test: (_m, d) => {
+        const empty = readFinishingProject(d.finishingProject)?.rooms.filter((room) => room.works.length === 0) ?? [];
+        return empty.length ? { message: `Încăperi fără lucrări: ${empty.map((room) => room.name).join(', ')}.`, params: { rooms: empty.map((room) => room.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'finishingWorkWithoutQuantity',
+      severity: 'warning',
+      test: (_m, d) => {
+        const count = readFinishingProject(d.finishingProject)?.rooms.flatMap((room) => room.works).filter((work) => work.quantity <= 0).length ?? 0;
+        return count ? { message: `Lucrări fără cantitate: ${count}.`, params: { count } } : null;
+      },
+    },
+    {
+      key: 'finishingWallFinishOverlap',
+      severity: 'warning',
+      test: (_m, d) => {
+        const rooms = readFinishingProject(d.finishingProject)?.rooms.filter((room) => {
+          if (room.wallAreaM2 <= 0) return false;
+          const finish = room.works.filter((work) => work.surface === 'walls' && ['paint','wallpaper','decorative_plaster'].includes(work.type)).reduce((sum, work) => sum + work.quantity, 0);
+          return finish > room.wallAreaM2 * 1.02;
+        }) ?? [];
+        return rooms.length ? { message: `Finisajele finale ale pereților se suprapun în: ${rooms.map((room) => room.name).join(', ')}.`, params: { rooms: rooms.map((room) => room.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'finishingFloorFinishOverlap',
+      severity: 'warning',
+      test: (_m, d) => {
+        const rooms = readFinishingProject(d.finishingProject)?.rooms.filter((room) => {
+          if (room.floorAreaM2 <= 0) return false;
+          const finish = room.works.filter((work) => work.surface === 'floor' && ['tile','flooring','parquet'].includes(work.type)).reduce((sum, work) => sum + work.quantity, 0);
+          return finish > room.floorAreaM2 * 1.02;
+        }) ?? [];
+        return rooms.length ? { message: `Finisajele finale ale pardoselii se suprapun în: ${rooms.map((room) => room.name).join(', ')}.`, params: { rooms: rooms.map((room) => room.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'finishingBaseboardExceedsPerimeter',
+      severity: 'info',
+      test: (_m, d) => {
+        const rooms = readFinishingProject(d.finishingProject)?.rooms.filter((room) => room.perimeterM > 0 && room.works.filter((work) => work.type === 'baseboards').reduce((sum, work) => sum + work.quantity, 0) > room.perimeterM * 1.1) ?? [];
+        return rooms.length ? { message: `Lungimea plintelor depășește perimetrul măsurat în: ${rooms.map((room) => room.name).join(', ')}.`, params: { rooms: rooms.map((room) => room.name).join(', ') } } : null;
+      },
+    },
+    {
+      key: 'finishingWetRoomWithoutWaterproofing',
+      severity: 'info',
+      test: (_m, d) => {
+        const rooms = readFinishingProject(d.finishingProject)?.rooms.filter((room) => room.type === 'bathroom' && room.works.some((work) => work.type === 'tile') && !room.works.some((work) => work.type === 'waterproofing')) ?? [];
+        return rooms.length ? { message: `Placare în zone umede fără hidroizolație indicată: ${rooms.map((room) => room.name).join(', ')}.`, params: { rooms: rooms.map((room) => room.name).join(', ') } } : null;
+      },
+    },
+  ],
   'it-web': [],
   'it-hardware': [],
 };

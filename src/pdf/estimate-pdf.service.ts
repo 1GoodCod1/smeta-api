@@ -131,11 +131,10 @@ export class EstimatePdfService {
     this.drawPageBackground(doc, true);
     let y = this.drawCoverHeader(doc, result, text, documentNumber, now, locale, branding, brandName, estimateTitle);
 
-    const totalDuration = result.stages.reduce((sum, stage) => sum + (stage.durationDays ?? 0), 0);
     y = this.drawMetaStrip(doc, y, [
       [text.category, result.category.name],
       [text.priceBook, text.estimatorPrices],
-      [text.duration, totalDuration > 0 ? `${totalDuration} ${text.days}` : '—'],
+      [text.duration, result.durationDays ? `${result.durationDays} ${text.days}` : '—'],
     ]);
     y = this.drawQuality(doc, y, result, text);
     y = this.drawTotalsOverview(doc, y, result, text);
@@ -390,8 +389,7 @@ export class EstimatePdfService {
       lineBreak: false,
       ellipsis: true,
     });
-    const duration = stage.durationDays ? ` · ${stage.durationDays} ${text.days}` : '';
-    doc.fillColor(COLOR.blueDark).font('SmetaBold').fontSize(8.5).text(`${this.formatMoney(stage.total)}${duration}`, PAGE.margin + 350, y + 12, {
+    doc.fillColor(COLOR.blueDark).font('SmetaBold').fontSize(8.5).text(this.formatMoney(stage.total), PAGE.margin + 350, y + 12, {
       width: 150,
       align: 'right',
       lineBreak: false,

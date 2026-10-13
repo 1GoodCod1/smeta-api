@@ -80,6 +80,58 @@ describe('plumbing measurements (santehnika)', () => {
     });
   });
 
+  it('derives a structured Lite/Pro project without activating legacy pricing quantities', () => {
+    const result = deriveSantehnikaMeasurements(null, {
+      plumbingProject: {
+        version: 1,
+        mode: 'professional',
+        objectType: 'house',
+        workType: 'replacement',
+        locality: 'Chișinău',
+        outsideCityKm: 12,
+        waterSource: 'central',
+        sewerType: 'central',
+        hotWaterSource: 'boiler',
+        includeTesting: true,
+        includeFlushing: true,
+        zones: [{
+          id: 'bathroom-1',
+          name: 'Baie',
+          type: 'bathroom',
+          fixtures: [{ id: 'basin-1', type: 'basin', count: 2, includeInstallation: true, includeConnections: true, includeMixer: true }],
+          routes: [
+            { id: 'cold-1', system: 'cold', lengthM: 10, material: 'ppr', diameterMm: 20, installation: 'concealed', wallMaterial: 'brick', fittingsCount: 8, demolitionLengthM: 4 },
+            { id: 'drain-1', system: 'drain', lengthM: 6, material: 'pvc', diameterMm: 50, installation: 'exposed', wallMaterial: 'none', fittingsCount: 0, demolitionLengthM: 2 },
+          ],
+        }],
+      },
+    }, {});
+
+    expect(result).toMatchObject({
+      pipePprLengthM: 10,
+      detailedPipeLengthM: 10,
+      drainSmallLengthM: 6,
+      detailedDrainLengthM: 6,
+      detailedFittingsQty: 8,
+      detailedWaterConnectionCount: 4,
+      detailedDrainConnectionCount: 2,
+      detailedBasinCount: 2,
+      detailedMixerCount: 2,
+      wallChasingBrickM: 10,
+      waterDemolitionLengthM: 4,
+      drainDemolitionLengthM: 2,
+      travelKm: 12,
+      waterTestCount: 1,
+      drainTestCount: 1,
+      flushingCount: 1,
+      pipeLengthM: 0,
+      drainLengthM: 0,
+      fittingsQty: 0,
+      waterConnectionCount: 0,
+      drainConnectionCount: 0,
+    });
+  });
+
   it('does not emit a plumbing-specific access multiplier — access is applied from the blueprint', () => {
     const result = deriveSantehnikaMeasurements(null, { accessDifficulty: 'dificil' }, {});
     expect(result.complexityMultiplier).toBeUndefined();

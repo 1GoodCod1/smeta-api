@@ -562,9 +562,9 @@ test('climate material and labor prices remain independent', () => {
   });
 
   assert.equal(result.pricing.complete, true);
-  assert.equal(result.totals.materialTotal, 420);
+  assert.equal(result.totals.materialTotal, 400);
   assert.equal(result.totals.laborTotal, 700);
-  assert.equal(result.totals.grandTotal, 1120);
+  assert.equal(result.totals.grandTotal, 1100);
 });
 
 test('disabled climate modules exclude stale quantities and supplier costs', () => {

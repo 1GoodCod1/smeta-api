@@ -141,4 +141,48 @@ describe('facade measurements (fatade)', () => {
       enabledWorkModules: ['handover'],
     }, {}).handoverQty).toBe(1);
   });
+
+  it('sums structured facade zones and respects different insulation thicknesses', () => {
+    const result = deriveFatadeMeasurements(null, {
+      facadeProject: {
+        version: 1, mode: 'professional', objectType: 'house', workType: 'renovation', locality: 'Chișinău', outsideCityKm: 0, handoverIncluded: true,
+        zones: [
+          { id: 'north', name: 'Nord', type: 'north', lengthM: 10, heightM: 3, openingsAreaM2: 5, grossAreaM2: 30, netAreaM2: 25, insulationThicknessCm: 10, dowelQty: 150, works: [
+            { id: 'i1', type: 'insulation', quantity: 25, note: '' },
+            { id: 'm1', type: 'mesh', quantity: 27, note: '' },
+            { id: 'f1', type: 'decorative_plaster', quantity: 25, note: '' },
+          ] },
+          { id: 'south', name: 'Sud', type: 'south', lengthM: 8, heightM: 3, openingsAreaM2: 4, grossAreaM2: 24, netAreaM2: 20, insulationThicknessCm: 15, dowelQty: 130, works: [
+            { id: 'i2', type: 'insulation', quantity: 20, note: '' },
+            { id: 'p2', type: 'painting', quantity: 20, note: '' },
+          ] },
+        ],
+      },
+    }, {});
+
+    expect(result.facadeArea).toBe(45);
+    expect(result.insulationArea).toBe(45);
+    expect(result.insulationVolumeM3).toBe(5.5);
+    expect(result.dowelQty).toBe(280);
+    expect(result.meshArea).toBe(27);
+    expect(result.decorativePlasterArea).toBe(25);
+    expect(result.paintingArea).toBe(20);
+    expect(result.handoverQty).toBe(1);
+  });
+
+  it('never derives work from structured zone geometry alone', () => {
+    const result = deriveFatadeMeasurements(null, {
+      facadeProject: {
+        version: 1, mode: 'simple', objectType: 'house', workType: 'new', locality: 'Bălți', outsideCityKm: 0, handoverIncluded: false,
+        zones: [{ id: '1', name: 'Fațadă', type: 'other', lengthM: 10, heightM: 4, openingsAreaM2: 5, grossAreaM2: 40, netAreaM2: 35, insulationThicknessCm: 12, dowelQty: 200, works: [] }],
+      },
+    }, {});
+
+    expect(result.facadeArea).toBe(35);
+    expect(result.preparationArea).toBe(0);
+    expect(result.insulationArea).toBe(0);
+    expect(result.insulationVolumeM3).toBe(0);
+    expect(result.dowelQty).toBe(0);
+    expect(result.meshArea).toBe(0);
+  });
 });

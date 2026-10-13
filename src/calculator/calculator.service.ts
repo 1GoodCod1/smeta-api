@@ -16,7 +16,7 @@ import {
 } from '../modules/estimates/utils/calculation/urgency.util';
 import { EstimatePricingEngine } from '../modules/estimates/pricing/pricing-engine.service';
 import type { PricingRuleLine } from '../modules/estimates/pricing/engine/pricing-engine.types';
-import { distributeCurrencyAmount, distributeDurationDays } from '../modules/estimates/pricing/pricing-engine-utils';
+import { distributeCurrencyAmount } from '../modules/estimates/pricing/pricing-engine-utils';
 import { round2 } from '../modules/estimates/estimate.constants';
 import { runSanityChecks, type SanityWarning } from '../modules/estimates/utils/calculation/sanity-checks.util';
 import { validateCustomFieldsAnswers } from '../modules/estimates/utils/blueprint/estimate-custom-fields-validation.util';
@@ -93,8 +93,6 @@ export class CalculatorService {
     const rawDiagnostic = sanitizeRecord(input.diagnostic, 'diagnostic');
     const validation = validateCustomFieldsAnswers(config, rawDiagnostic, {
       strictUnknownKeys: true,
-      // Live calculations remain available while the form is incomplete. Required
-      // fields lower the quality score and will gate final document export later.
       ignoreRequired: true,
     });
     if (!validation.ok) {
@@ -165,15 +163,6 @@ export class CalculatorService {
       .map((line) => line.ruleKey))];
 
     const localizedConfig = localizeBlueprint(config, locale);
-    const chargeableStages = localizedConfig.defaultStages.filter((stage) =>
-      lines.some((line) => line.stageCode === stage.code),
-    );
-    const customDurations = customPricing.customDurationDays
-      ? new Map(distributeDurationDays(
-          customPricing.customDurationDays,
-          chargeableStages.map((stage) => ({ id: stage.code, durationDays: stage.durationDays ?? null })),
-        ).map((item) => [item.id, item.durationDays]))
-      : new Map<string, number>();
     const blueprintStages = localizedConfig.defaultStages.map<StageResult>((stage) => {
       const stageLines = lines
         .filter((line) => line.stageCode === stage.code)
@@ -192,7 +181,9 @@ export class CalculatorService {
       return {
         code: stage.code,
         name: stage.name,
-        durationDays: customDurations.get(stage.code) ?? stage.durationDays ?? null,
+        // The calculator must not invent a delivery schedule from blueprint defaults.
+        // Only the estimator-provided total duration is authoritative.
+        durationDays: null,
         laborTotal,
         materialTotal,
         total: round2(laborTotal + materialTotal),
@@ -293,6 +284,7 @@ export class CalculatorService {
         vatRate,
       },
       measurements,
+      durationDays: customPricing.customDurationDays ?? null,
       stages,
       totals: {
         laborTotal,
@@ -377,7 +369,9 @@ export class CalculatorService {
       if (typeof value === 'number') return !Number.isFinite(value) || value <= 0;
       return value === undefined || value === null || String(value).trim() === '';
     });
-    const supplierQuotesMissing = hasActiveMaterialLines && profile.supplierCostKeys.every((key) => {
+    // Structured plumbing rows are already priced line by line by the estimator;
+    // a separate supplier lump sum would incorrectly suggest those materials are absent.
+    const supplierQuotesMissing = !diagnostic.plumbingProject && hasActiveMaterialLines && profile.supplierCostKeys.every((key) => {
       const value = Number(diagnostic[key] ?? 0);
       return !Number.isFinite(value) || value <= 0;
     });
@@ -447,9 +441,30 @@ export class CalculatorService {
     const messages: Record<string, string> = {
       cableLengthLowForRoomCount: 'Длина кабеля выглядит недостаточной для указанного числа помещений.',
       noElectricPoints: 'Для помещений не указаны электрические точки.',
+      electricalProjectHasNoRooms: 'Добавьте хотя бы одно помещение.',
+      electricalEmptyRoom: `Пустые помещения: ${warning.params?.rooms ?? ''}. Добавьте точки либо удалите помещение.`,
+      electricalPointsWithoutCable: 'Есть электрические точки, но измеренная длина кабеля равна 0.',
+      electricalCircuitIncomplete: `Линии без подтверждённой длины, марки или сечения кабеля: ${warning.params?.count ?? 0}.`,
+      electricalPanelModulesWithoutPanel: 'Указаны модули щита, но количество щитов равно 0.',
+      electricalDeclaredLoadExceedsContract: 'Суммарная мощность оборудования выше разрешённой. Проверьте одновременность нагрузки и проект.',
+      electricalOperatorScopeReview: 'Новое подключение или увеличение мощности требует условий и документов оператора электросети.',
       pipeShortForBathrooms: 'Длина труб выглядит недостаточной для указанного числа санузлов.',
       acUnitsZero: 'Количество климатических блоков равно нулю.',
       acUnitsPlanMismatch: 'Количество блоков в плане и параметрах различается.',
+      climateProjectHasNoSystems: 'Добавьте хотя бы одну климатическую систему.',
+      climateEmptySystem: `Системы без работ: ${warning.params?.systems ?? ''}.`,
+      climateCapacityMissing: `Не указана подобранная мощность: ${warning.params?.systems ?? ''}.`,
+      climateUnitConfigurationInvalid: `Проверьте конфигурацию внутренних и наружных блоков: ${warning.params?.systems ?? ''}.`,
+      climateRouteMissing: `Не указана длина холодильной трассы: ${warning.params?.systems ?? ''}.`,
+      climateDrainMissing: `Не указан отвод конденсата: ${warning.params?.systems ?? ''}.`,
+      climateCommissioningMissing: `Не включена пусконаладка: ${warning.params?.systems ?? ''}.`,
+      climateRefrigerantUnknown: `Не указан тип хладагента: ${warning.params?.systems ?? ''}.`,
+      climateCertifiedOperatorMissing: `Не подтверждён аттестованный специалист по F-газам: ${warning.params?.systems ?? ''}.`,
+      climateCommissioningChecksIncomplete: `Не подтверждены герметичность или вакуумирование: ${warning.params?.systems ?? ''}.`,
+      climateDrainTestMissing: `Не подтверждено испытание дренажа: ${warning.params?.systems ?? ''}.`,
+      climatePlacementReviewMissing: `Не проверены размещение наружного блока и необходимость согласования: ${warning.params?.systems ?? ''}.`,
+      climatePowerSupplyUnconfirmed: `Электропитание и защита не подтверждены: ${warning.params?.systems ?? ''}.`,
+      climateHeightAccessIncomplete: `Выбран высотный доступ, но не указаны часы работ: ${warning.params?.systems ?? ''}.`,
       routeShortForUnits: 'Длина трассы выглядит недостаточной для указанного числа блоков.',
       batteryConfigurationIncomplete: 'Для накопителя укажите количество аккумуляторных модулей и общую полезную ёмкость в кВт⋅ч.',
       solarPowerConversionMissing: 'Указаны фотомодули, но не указан ни один инвертор или микроинвертор для преобразования энергии.',
@@ -460,6 +475,12 @@ export class CalculatorService {
       facadeReinforcementMissing: 'Включено утепление, но армирующий слой не покрывает площадь теплоизоляции.',
       facadeFinishAreaExceedsFacade: 'Площадь финишной отделки превышает чистую площадь фасада. Проверьте, не посчитаны ли зоны дважды.',
       facadeRepairAreaExceedsFacade: 'Площадь локального ремонта превышает чистую площадь фасада.',
+      facadeProjectHasNoZones: 'Добавьте хотя бы одну сторону или зону фасада.',
+      facadeEmptyZone: `Зоны без работ: ${warning.params?.zones ?? ''}.`,
+      facadeInvalidGeometry: `Проёмы или чистая площадь превышают валовую площадь в зонах: ${warning.params?.zones ?? ''}.`,
+      facadeWorkWithoutQuantity: `Фасадные работы без указанного объёма: ${warning.params?.count ?? 0}.`,
+      facadeInsulationFixingsMissing: `Не подтверждено количество фасадных дюбелей: ${warning.params?.zones ?? ''}.`,
+      facadeWorkWithoutMeasuredArea: `Есть площадные работы, но не указана чистая площадь зоны: ${warning.params?.zones ?? ''}.`,
       paverSupplyDeficit: 'Заказанное количество брусчатки меньше площади укладки.',
       bordersMissingConcrete: 'Для выбранных бордюров не указан бетон основания или упора.',
       gravelSupplyBelowCompacted: 'Объём щебня к поставке меньше объёма в уплотнённом слое.',
@@ -467,6 +488,20 @@ export class CalculatorService {
       finalCompactionBelowPaving: 'Финишное уплотнение не покрывает всю площадь укладки.',
       noFenestration: 'Добавьте хотя бы одно окно или дверь.',
       noFurniture: 'Укажите количество корпусов или погонные метры мебели.',
+      plumbingProjectHasNoZones: 'Добавьте хотя бы одно помещение или сантехническую зону.',
+      plumbingEmptyZone: `Пустые помещения: ${warning.params?.zones ?? ''}. Добавьте приборы или трассы либо удалите помещение.`,
+      plumbingWaterConnectionsWithoutRoute: 'Есть точки воды, но не добавлена ни одна водопроводная трасса.',
+      plumbingDrainConnectionsWithoutRoute: 'Есть выпуски канализации, но не добавлена ни одна канализационная трасса.',
+      plumbingRouteMissingDiameter: `Не подтверждён диаметр трасс: ${warning.params?.count ?? 0}.`,
+      plumbingMeterRequiresOperatorCheck: 'Для счётчика проверьте требования оператора, пломбирование и необходимые согласования.',
+      plumbingWellOrSepticNeedsManualReview: 'Автономный источник воды или септик требует ручной проверки схемы и оборудования.',
+      finishingProjectHasNoRooms: 'Добавьте хотя бы одно помещение.',
+      finishingEmptyRoom: `Помещения без работ: ${warning.params?.rooms ?? ''}.`,
+      finishingWorkWithoutQuantity: `Работы без указанного объёма: ${warning.params?.count ?? 0}.`,
+      finishingWallFinishOverlap: `Финишные покрытия стен пересекаются в помещениях: ${warning.params?.rooms ?? ''}.`,
+      finishingFloorFinishOverlap: `Финишные покрытия пола пересекаются в помещениях: ${warning.params?.rooms ?? ''}.`,
+      finishingBaseboardExceedsPerimeter: `Длина плинтуса больше измеренного периметра в помещениях: ${warning.params?.rooms ?? ''}.`,
+      finishingWetRoomWithoutWaterproofing: `В мокрой зоне указана плитка без гидроизоляции: ${warning.params?.rooms ?? ''}.`,
       interactiveRoofDrawingRequired: 'Геометрия кровли требует ручной проверки перед финальным предложением.',
       steepSlopeNoteworthy: 'Крутой уклон кровли требует ручной проверки.',
       snowGuardMissingLength: 'Включён снегозадержатель, но его длина не указана.',

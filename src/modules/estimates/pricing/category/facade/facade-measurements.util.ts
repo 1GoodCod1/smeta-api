@@ -1,6 +1,13 @@
 import type { Plan2dData } from '../../plan2d.types';
 import { round2 } from '../../../estimate.constants';
 import { readNumber, type MeasurementMap } from '../category-shared.util';
+import { FACADE_WORK_QTY_KEYS, readFacadeProject } from './facade-project';
+
+const FACADE_QUANTITY_KEYS = [
+  'scaffoldingArea', 'oldPlasterArea', 'preparationArea', 'repairArea', 'insulationArea',
+  'meshArea', 'windowSlopeLengthM', 'decorativePlasterArea', 'paintingArea', 'basePlinthArea',
+  'exteriorSillLengthM', 'facadeDripEdgeLengthM',
+] as const;
 
 function positiveNumber(
   record: Record<string, unknown> | null | undefined,
@@ -22,6 +29,37 @@ export function deriveFatadeMeasurements(
   _overrides?: unknown,
 ): MeasurementMap {
   const measurements: MeasurementMap = { ...base };
+  const project = readFacadeProject(diagnostic?.facadeProject);
+  if (project) {
+    for (const key of FACADE_QUANTITY_KEYS) measurements[key] = 0;
+    measurements.facadeArea = 0;
+    measurements.insulationVolumeM3 = 0;
+    measurements.dowelQty = 0;
+
+    for (const zone of project.zones) {
+      measurements.facadeArea += zone.netAreaM2;
+      const insulationArea = zone.works
+        .filter((work) => work.type === 'insulation')
+        .reduce((sum, work) => sum + work.quantity, 0);
+      measurements.insulationVolumeM3 += insulationArea * zone.insulationThicknessCm / 100;
+      if (insulationArea > 0) measurements.dowelQty += zone.dowelQty;
+      for (const work of zone.works) measurements[FACADE_WORK_QTY_KEYS[work.type]] += work.quantity;
+    }
+
+    for (const key of ['facadeArea', ...FACADE_QUANTITY_KEYS, 'insulationVolumeM3', 'dowelQty'] as const) {
+      measurements[key] = round2(measurements[key]);
+    }
+    const insulationArea = measurements.insulationArea;
+    const missingThickness = project.zones.some((zone) => zone.works.some((work) => work.type === 'insulation' && work.quantity > 0) && zone.insulationThicknessCm <= 0);
+    measurements.insulationThicknessCm = missingThickness || insulationArea <= 0
+      ? 0
+      : round2(measurements.insulationVolumeM3 / insulationArea * 100);
+    measurements.scaffoldingAssemblyArea = measurements.scaffoldingArea;
+    measurements.scaffoldingDisassemblyArea = measurements.scaffoldingArea;
+    measurements.handoverQty = project.handoverIncluded ? 1 : 0;
+    measurements.facadeZoneCount = project.zones.length;
+    return measurements;
+  }
   const modules = enabledModules(diagnostic);
   const facadeArea = positiveNumber(diagnostic, 'facadeArea') ?? 0;
 
