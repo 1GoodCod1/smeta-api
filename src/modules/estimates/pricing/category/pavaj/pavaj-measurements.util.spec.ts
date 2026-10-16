@@ -69,6 +69,58 @@ describe('Pavement measurements (pavaj)', () => {
     expect(result.finalCompactionAreaM2).toBe(100);
   });
 
+  it('aggregates structured zones and ignores quantities from disabled stages', () => {
+    const result = derivePavajMeasurements(null, {
+      enabledWorkModules: ['removal'],
+      pavementAreaM2: 999,
+      pavingProject: {
+        version: 1,
+        mode: 'lite',
+        zones: [
+          {
+            id: 'walkway',
+            name: 'Alee',
+            usage: 'pedestrian',
+            areaSource: 'measurement',
+            enabledModules: ['paving', 'gravel'],
+            quantities: { pavementAreaM2: 40, paverSupplyAreaM2: 43, gravelSupplyVolumeM3: 8, oldPavingRemovalAreaM2: 100 },
+          },
+          {
+            id: 'parking',
+            name: 'Parcare',
+            usage: 'car',
+            areaSource: 'project',
+            enabledModules: ['paving'],
+            quantities: { pavementAreaM2: 60, paverSupplyAreaM2: 65, gravelSupplyVolumeM3: 50 },
+          },
+        ],
+      },
+    }, {});
+
+    expect(result.pavementAreaM2).toBe(100);
+    expect(result.paverSupplyAreaM2).toBe(108);
+    expect(result.gravelSupplyVolumeM3).toBe(8);
+    expect(result.oldPavingRemovalAreaM2).toBe(0);
+  });
+
+  it('does not derive quantities from dimensions, layer thickness or reserve', () => {
+    const result = derivePavajMeasurements(null, {
+      pavingProject: {
+        version: 1,
+        mode: 'pro',
+        zones: [{
+          id: 'zone', name: 'Zona', usage: 'heavy', areaSource: 'dimensions', lengthM: 20, widthM: 10,
+          enabledModules: ['paving', 'gravel'],
+          quantities: {}, confirmedWastePct: 12, gravelThicknessCm: 30, gravelSupplyFactor: 1.25,
+        }],
+      },
+    }, {});
+
+    expect(result.pavementAreaM2).toBe(0);
+    expect(result.paverSupplyAreaM2).toBe(0);
+    expect(result.gravelSupplyVolumeM3).toBe(0);
+  });
+
   it('does not apply hidden load, pattern or waste multipliers', () => {
     const result = derivePavajMeasurements(
       null,

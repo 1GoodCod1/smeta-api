@@ -26,13 +26,14 @@ export function deriveElektrikaMeasurements(
     const count = (type: string) => devices
       .filter((device) => device.type === type && device.includeInstallation)
       .reduce((sum, device) => sum + device.count, 0);
-    const cableLength = project.mode === 'professional'
+    const circuitsCarryLengths = project.circuits.some((circuit) => circuit.lengthM > 0 || circuit.chasingLengthM > 0 || circuit.demolitionLengthM > 0);
+    const cableLength = circuitsCarryLengths
       ? project.circuits.reduce((sum, circuit) => sum + circuit.lengthM, 0)
       : project.measuredCableLengthM;
-    const chasingLength = project.mode === 'professional'
+    const chasingLength = circuitsCarryLengths
       ? project.circuits.reduce((sum, circuit) => sum + circuit.chasingLengthM, 0)
       : project.measuredChasingLengthM;
-    const demolitionLength = project.mode === 'professional'
+    const demolitionLength = circuitsCarryLengths
       ? project.circuits.reduce((sum, circuit) => sum + circuit.demolitionLengthM, 0)
       : project.demolitionLengthM;
     const dedicatedDevices = devices
@@ -52,7 +53,7 @@ export function deriveElektrikaMeasurements(
     measurements.lightPointCount = count('light');
     measurements.junctionBoxCount = count('junction_box');
     measurements.electricPoints = measurements.socketCount + measurements.switchCount + measurements.lightPointCount;
-    measurements.dedicatedLinesCount = project.mode === 'professional' ? dedicatedCircuits : dedicatedDevices;
+    measurements.dedicatedLinesCount = circuitsCarryLengths ? dedicatedCircuits : dedicatedDevices;
     measurements.lowVoltageLineCount = measurements.dedicatedLinesCount;
     measurements.panelCount = project.panelCount;
     measurements.panelModules = project.panelCount > 0 ? project.panelModules : 0;

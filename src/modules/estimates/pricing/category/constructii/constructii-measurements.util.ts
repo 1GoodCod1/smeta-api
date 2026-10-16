@@ -1,5 +1,6 @@
 import type { Plan2dData } from '../../plan2d.types';
 import { readNumber, type MeasurementMap } from '../category-shared.util';
+import { readConstructionProject } from './construction-project';
 
 const FIELDS_BY_MODULE = {
   engineering: ['siteSurveyHours', 'settingOutHours', 'structuralDesignHours', 'technicalDocumentationSetCount'],
@@ -41,20 +42,17 @@ function enabledModules(record: Record<string, unknown> | null | undefined): Rea
   return new Set(Array.isArray(raw) ? raw.filter((value): value is string => typeof value === 'string') : []);
 }
 
-/**
- * Construction quantities come from drawings, take-offs, site measurements and
- * supplier/subcontractor offers. The calculator deliberately does not derive
- * concrete, reinforcement, masonry, excavation or equipment from building area.
- */
 export function deriveConstructiiMeasurements(
   plan2d: Plan2dData | null | undefined,
   diagnostic: Record<string, unknown> | null | undefined,
   base: MeasurementMap,
 ): MeasurementMap {
   const measurements: MeasurementMap = { ...base };
-  const enabled = enabledModules(diagnostic);
+  const enabled = readConstructionProject(diagnostic?.constructionProject)
+    ? new Set<string>()
+    : enabledModules(diagnostic);
   void plan2d;
-
+  
   for (const [moduleKey, fieldKeys] of Object.entries(FIELDS_BY_MODULE)) {
     const active = enabled.has(moduleKey);
     for (const fieldKey of fieldKeys) {

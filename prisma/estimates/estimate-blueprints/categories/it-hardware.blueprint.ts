@@ -43,6 +43,15 @@ const rule = (
 
 const modules: ModuleDefinition[] = [
   {
+    key: 'equipment_catalog',
+    label: 'Echipamente și componente pe modele',
+    stageCodes: ['echipamente_it'],
+    fieldKeys: [],
+    requiresQtyKeys: [],
+    helpText: 'Fiecare poziție are model, furnizor, cost, preț de vânzare și garanție proprii.',
+    section: 'Echipamente',
+  },
+  {
     key: 'diagnostic_hw',
     label: 'Diagnosticare echipamente',
     stageCodes: ['diagnostic'],
@@ -283,6 +292,7 @@ export const itHardwareBlueprint: EstimateBlueprintConfig = baseConfig({
   ],
   diagnosticQuestions: [],
   defaultStages: [
+    { code: 'echipamente_it', name: 'Echipamente și componente', kind: 'MATERIAL', durationDays: 1, optional: true, moduleKey: 'equipment_catalog' },
     { code: 'diagnostic', name: 'Diagnosticare echipamente', kind: 'LABOR', defaultLaborHours: 1, durationDays: 1, optional: true, moduleKey: 'diagnostic_hw' },
     { code: 'componente_baza', name: 'Componente de bază PC', kind: 'MATERIAL', defaultLaborHours: 0, durationDays: 1, optional: true, moduleKey: 'core_components' },
     { code: 'stocare', name: 'Stocare și unități de date', kind: 'MATERIAL', defaultLaborHours: 0, durationDays: 1, optional: true, moduleKey: 'storage_components' },

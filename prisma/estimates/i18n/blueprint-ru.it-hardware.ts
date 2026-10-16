@@ -1,4 +1,7 @@
 export const BLUEPRINT_RU_IT_HARDWARE: Record<string, string> = {
+  'Echipamente și componente': 'Оборудование и комплектующие',
+  'Echipamente și componente pe modele': 'Оборудование и комплектующие по моделям',
+  'Fiecare poziție are model, furnizor, cost, preț de vânzare și garanție proprii.': 'Для каждой позиции указываются собственные модель, поставщик, себестоимость, цена продажи и гарантия.',
   'Actualizare BIOS / UEFI — lucrări': 'Обновление BIOS / UEFI — работы',
   'Adaptor de rețea — echipament': 'Сетевой адаптер — оборудование',
   'Alimentare și carcasă': 'Питание и корпус',

@@ -17,6 +17,8 @@ describe('finishing measurements (lucrari-finisaj)', () => {
     expect(result.paintArea).toBe(0);
     expect(result.ceilingArea).toBe(0);
     expect(result.baseboardLengthM).toBe(0);
+    expect(result.jointTapeLengthM).toBe(0);
+    expect(result.frameProfileLengthM).toBe(0);
     expect(result.cleaningArea).toBe(0);
     expect(result.complexityMultiplier).toBeUndefined();
   });

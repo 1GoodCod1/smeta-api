@@ -185,4 +185,97 @@ describe('facade measurements (fatade)', () => {
     expect(result.dowelQty).toBe(0);
     expect(result.meshArea).toBe(0);
   });
+
+  it('reproduces the four-facade geometry and counts a repeated zone total as duplicated', () => {
+    const zones = [
+      { id: 'n', name: 'Nord', type: 'north', lengthM: 12, heightM: 6, openingsAreaM2: 13.5, grossAreaM2: 72, netAreaM2: 58.5, insulationThicknessCm: 10, dowelQty: 1220, works: [
+        { id: 'in', type: 'insulation', quantity: 58.5, note: '' },
+        { id: 'sn', type: 'window_sills', quantity: 28, note: '' },
+        { id: 'dn', type: 'drip_edge', quantity: 18, note: '' },
+      ] },
+      { id: 's', name: 'Sud', type: 'south', lengthM: 12, heightM: 6, openingsAreaM2: 17.2, grossAreaM2: 72, netAreaM2: 54.8, insulationThicknessCm: 10, dowelQty: 1220, works: [
+        { id: 'is', type: 'insulation', quantity: 54.8, note: '' },
+        { id: 'ss', type: 'window_sills', quantity: 28, note: '' },
+      ] },
+      { id: 'e', name: 'Est', type: 'east', lengthM: 9, heightM: 6, openingsAreaM2: 8.4, grossAreaM2: 54, netAreaM2: 45.6, insulationThicknessCm: 10, dowelQty: 1220, works: [
+        { id: 'ie', type: 'insulation', quantity: 45.6, note: '' },
+        { id: 'de', type: 'drip_edge', quantity: 18, note: '' },
+      ] },
+      { id: 'w', name: 'Vest', type: 'west', lengthM: 9, heightM: 6, openingsAreaM2: 10.8, grossAreaM2: 54, netAreaM2: 43.2, insulationThicknessCm: 10, dowelQty: 1220, works: [
+        { id: 'iw', type: 'insulation', quantity: 43.2, note: '' },
+      ] },
+    ];
+    const result = deriveFatadeMeasurements(null, {
+      facadeProject: { version: 1, mode: 'professional', objectType: 'house', workType: 'renovation', locality: 'Chișinău', outsideCityKm: 0, handoverIncluded: false, zones },
+    }, {});
+
+    expect(result.facadeArea).toBe(202.1);
+    expect(result.insulationArea).toBe(202.1);
+    expect(result.insulationVolumeM3).toBe(20.21);
+    expect(result.dowelQty).toBe(4880);
+    expect(result.exteriorSillLengthM).toBe(56);
+    expect(result.facadeDripEdgeLengthM).toBe(36);
+  });
+
+  it('counts project-scoped fasteners and linear accessories once', () => {
+    const zone = (id: string, name: string, type: string, lengthM: number, openingsAreaM2: number, netAreaM2: number) => ({
+      id, name, type, lengthM, heightM: 6, openingsAreaM2, grossAreaM2: lengthM * 6, netAreaM2, insulationThicknessCm: 10, dowelQty: 1220,
+      geometryMode: 'dimensions',
+      works: [{ id: `i-${id}`, type: 'insulation', quantity: netAreaM2, note: '' }],
+    });
+    const result = deriveFatadeMeasurements(null, {
+      facadeProject: {
+        version: 1, mode: 'professional', objectType: 'house', workType: 'new', locality: 'Chișinău', outsideCityKm: 0, handoverIncluded: false,
+        fastenerMode: 'project', projectDowelQty: 1220,
+        linearScope: { window_sills: 'project', drip_edge: 'project' },
+        projectLinear: { window_sills: 28, drip_edge: 18 },
+        zones: [
+          zone('n', 'Nord', 'north', 12, 13.5, 58.5),
+          zone('s', 'Sud', 'south', 12, 17.2, 54.8),
+          zone('e', 'Est', 'east', 9, 8.4, 45.6),
+          zone('w', 'Vest', 'west', 9, 10.8, 43.2),
+        ],
+      },
+    }, {});
+
+    expect(result.facadeArea).toBe(202.1);
+    expect(result.insulationVolumeM3).toBe(20.21);
+    expect(result.dowelQty).toBe(1220);
+    expect(result.exteriorSillLengthM).toBe(28);
+    expect(result.facadeDripEdgeLengthM).toBe(18);
+  });
+
+  it('derives fastener quantity from one rate applied to each zone area', () => {
+    const result = deriveFatadeMeasurements(null, {
+      facadeProject: {
+        version: 1, mode: 'simple', objectType: 'house', workType: 'new', locality: 'Chișinău', outsideCityKm: 0, handoverIncluded: false,
+        fastenerMode: 'rate', fastenerRatePerM2: 6,
+        zones: [
+          { id: 'a', name: 'A', type: 'north', lengthM: 10, heightM: 3, openingsAreaM2: 0, grossAreaM2: 30, netAreaM2: 30, geometryMode: 'dimensions', insulationThicknessCm: 10, dowelQty: 999, works: [{ id: 'ia', type: 'insulation', quantity: 30, note: '' }] },
+          { id: 'b', name: 'B', type: 'south', lengthM: 8, heightM: 2.5, openingsAreaM2: 0, grossAreaM2: 20, netAreaM2: 20, geometryMode: 'dimensions', insulationThicknessCm: 10, dowelQty: 999, works: [{ id: 'ib', type: 'insulation', quantity: 20, note: '' }] },
+        ],
+      },
+    }, {});
+
+    expect(result.dowelQty).toBe(300);
+    expect(result.facadeArea).toBe(50);
+  });
+
+  it('uses measured area in manual mode and calculated area in dimensions mode', () => {
+    const manual = deriveFatadeMeasurements(null, {
+      facadeProject: {
+        version: 1, mode: 'simple', objectType: 'house', workType: 'repair', locality: 'Chișinău', outsideCityKm: 0, handoverIncluded: false,
+        zones: [{ id: '1', name: 'Nord', type: 'north', lengthM: 12, heightM: 6, openingsAreaM2: 13.5, grossAreaM2: 80, netAreaM2: 70, geometryMode: 'manual', insulationThicknessCm: 0, dowelQty: 0, works: [] }],
+      },
+    }, {});
+    const calculated = deriveFatadeMeasurements(null, {
+      facadeProject: {
+        version: 1, mode: 'simple', objectType: 'house', workType: 'repair', locality: 'Chișinău', outsideCityKm: 0, handoverIncluded: false,
+        zones: [{ id: '1', name: 'Nord', type: 'north', lengthM: 12, heightM: 6, openingsAreaM2: 13.5, grossAreaM2: 80, netAreaM2: 70, geometryMode: 'dimensions', insulationThicknessCm: 0, dowelQty: 0, works: [] }],
+      },
+    }, {});
+
+    expect(manual.facadeArea).toBe(70);
+    expect(calculated.facadeArea).toBe(58.5);
+  });
 });

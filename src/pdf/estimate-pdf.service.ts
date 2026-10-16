@@ -54,6 +54,8 @@ const COPY = {
     amount: 'Сумма',
     labor: 'Работа',
     material: 'Материал',
+    equipment: 'Техника',
+    subcontract: 'Субподряд',
     subtotal: 'Подытог',
     reserve: 'Резерв',
     margin: 'Наценка',
@@ -61,6 +63,12 @@ const COPY = {
     total: 'Итого к оплате',
     warnings: 'Что нужно проверить',
     missing: 'Не заполнено',
+    object: 'Объект',
+    location: 'Адрес',
+    roofSystem: 'Система',
+    validity: 'Предложение',
+    warranty: 'Гарантия',
+    months: 'мес.',
     generated: 'Сформировано в FORMA. Объёмы рассчитаны системой, цены указаны сметчиком.',
     page: 'Страница',
   },
@@ -84,6 +92,8 @@ const COPY = {
     amount: 'Suma',
     labor: 'Manopera',
     material: 'Material',
+    equipment: 'Utilaj',
+    subcontract: 'Subcontract',
     subtotal: 'Subtotal',
     reserve: 'Rezerva',
     margin: 'Marja',
@@ -91,6 +101,12 @@ const COPY = {
     total: 'Total de plata',
     warnings: 'Elemente de verificat',
     missing: 'Date lipsa',
+    object: 'Obiect',
+    location: 'Adresă',
+    roofSystem: 'Sistem',
+    validity: 'Oferta',
+    warranty: 'Garanție',
+    months: 'luni',
     generated: 'Generat în FORMA. Cantitățile sunt calculate, prețurile sunt indicate de devizier.',
     page: 'Pagina',
   },
@@ -103,7 +119,7 @@ export class EstimatePdfService {
     const now = new Date();
     const documentNumber = this.documentNumber(result.category.slug, now);
     const brandName = this.clean(branding.companyName || 'FORMA');
-    const estimateTitle = this.clean(projectTitle || result.category.name);
+    const estimateTitle = this.clean(projectTitle || result.projectSummary?.title || result.category.name);
     const doc = new PDFDocument({
       size: 'A4',
       margin: PAGE.margin,
@@ -136,6 +152,10 @@ export class EstimatePdfService {
       [text.priceBook, text.estimatorPrices],
       [text.duration, result.durationDays ? `${result.durationDays} ${text.days}` : '—'],
     ]);
+    if (result.projectSummary?.type === 'roof') y = this.drawRoofProjectSummary(doc, y, result.projectSummary, text, locale);
+    if (result.projectSummary?.type === 'windows_doors') y = this.drawWindowsDoorsProjectSummary(doc, y, result.projectSummary, text, locale);
+    if (result.projectSummary?.type === 'solar') y = this.drawSolarProjectSummary(doc, y, result.projectSummary, text, locale);
+    if (result.projectSummary?.type === 'facade') y = this.drawFacadeProjectSummary(doc, y, result.projectSummary, text, locale);
     y = this.drawQuality(doc, y, result, text);
     y = this.drawTotalsOverview(doc, y, result, text);
 
@@ -314,6 +334,162 @@ export class EstimatePdfService {
     return y + 64;
   }
 
+  private drawRoofProjectSummary(
+    doc: PDFKit.PDFDocument,
+    y: number,
+    project: Extract<NonNullable<CalculationResult['projectSummary']>, { type: 'roof' }>,
+    text: (typeof COPY)[Locale],
+    locale: Locale,
+  ): number {
+    const workLabels = locale === 'ru'
+      ? { new: 'Новая крыша', replacement: 'Полная замена', repair: 'Локальный ремонт' }
+      : { new: 'Acoperiș nou', replacement: 'Înlocuire completă', repair: 'Reparație locală' };
+    const systemLabels = locale === 'ru'
+      ? { pitched: 'Скатная', flat: 'Плоская', mixed: 'Смешанная' }
+      : { pitched: 'Înclinat', flat: 'Plat', mixed: 'Mixt' };
+    const details = [
+      ...project.milestones.slice(0, 3).map((milestone) => `${milestone.name || '—'} ${milestone.paymentPct}% / ${milestone.durationDays} ${text.days}`),
+      ...(project.milestones.length > 3 ? [`+${project.milestones.length - 3}`] : []),
+    ].join(' · ');
+    const documentLabels = locale === 'ru'
+      ? { available: 'есть', not_required: 'не требуется', required_missing: 'нет', unknown: 'не определено' }
+      : { available: 'disponibil', not_required: 'nu se cere', required_missing: 'lipsește', unknown: 'neclar' };
+    const documentLine = locale === 'ru'
+      ? `Проект: ${documentLabels[project.documents.projectStatus]} · Разрешение: ${documentLabels[project.documents.permitStatus]} · Конструкция: ${documentLabels[project.documents.structuralAssessmentStatus]}`
+      : `Proiect: ${documentLabels[project.documents.projectStatus]} · Autorizație: ${documentLabels[project.documents.permitStatus]} · Structură: ${documentLabels[project.documents.structuralAssessmentStatus]}`;
+    const height = details ? 91 : 76;
+    doc.roundedRect(PAGE.margin, y, PAGE.width, height, 12).fill(COLOR.white);
+    const values: Array<[string, string]> = [
+      [text.object, project.title || '—'],
+      [text.location, project.location || '—'],
+      [text.roofSystem, `${workLabels[project.workType]} · ${systemLabels[project.roofSystem]}`],
+      [text.validity, `${project.quoteValidDays} ${text.days}`],
+      [text.warranty, project.warrantyMonths ? `${project.warrantyMonths} ${text.months}` : '—'],
+    ];
+    const width = PAGE.width / values.length;
+    values.forEach(([label, value], index) => {
+      const x = PAGE.margin + index * width;
+      doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(5.8).text(label.toUpperCase(), x + 10, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x + 10, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
+    });
+    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(documentLine), PAGE.margin + 10, y + 49, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    if (details) doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(details), PAGE.margin + 10, y + 66, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    return y + height + 12;
+  }
+
+  private drawWindowsDoorsProjectSummary(
+    doc: PDFKit.PDFDocument,
+    y: number,
+    project: Extract<NonNullable<CalculationResult['projectSummary']>, { type: 'windows_doors' }>,
+    text: (typeof COPY)[Locale],
+    locale: Locale,
+  ): number {
+    const workLabels = locale === 'ru'
+      ? { new: 'Новые изделия', replacement: 'Замена', repair: 'Ремонт' }
+      : { new: 'Produse noi', replacement: 'Înlocuire', repair: 'Reparație' };
+    const statusLabels = locale === 'ru'
+      ? { available: 'есть', not_required: 'не требуется', required_missing: 'отсутствует', unknown: 'не определено' }
+      : { available: 'disponibil', not_required: 'nu se cere', required_missing: 'lipsește', unknown: 'neclar' };
+    const productLine = project.products.slice(0, 4).map((item) => `${item.name || '—'}: ${item.quantity} × ${item.widthMm}×${item.heightMm} mm`).join(' · ');
+    const more = project.products.length > 4 ? ` · +${project.products.length - 4}` : '';
+    const documents = locale === 'ru'
+      ? `Обмер: ${statusLabels[project.documents.measurementStatus]} · Спецификация: ${statusLabels[project.documents.joinerySpecificationStatus]} · Монтаж: ${statusLabels[project.documents.installationMethodStatus]}`
+      : `Releveu: ${statusLabels[project.documents.measurementStatus]} · Specificație: ${statusLabels[project.documents.joinerySpecificationStatus]} · Montaj: ${statusLabels[project.documents.installationMethodStatus]}`;
+    const height = productLine ? 91 : 76;
+    doc.roundedRect(PAGE.margin, y, PAGE.width, height, 12).fill(COLOR.white);
+    const values: Array<[string, string]> = [
+      [text.object, project.title || '—'],
+      [text.location, project.location || '—'],
+      [locale === 'ru' ? 'Сценарий' : 'Scenariu', workLabels[project.workType]],
+      [locale === 'ru' ? 'Изделия / площадь' : 'Produse / suprafață', `${project.productCount} / ${project.totalAreaM2} m²`],
+      [text.warranty, project.warrantyMonths ? `${project.warrantyMonths} ${text.months}` : '—'],
+    ];
+    const width = PAGE.width / values.length;
+    values.forEach(([label, value], index) => {
+      const x = PAGE.margin + index * width;
+      doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(5.8).text(label.toUpperCase(), x + 10, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x + 10, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
+    });
+    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(documents), PAGE.margin + 10, y + 49, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    if (productLine) doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(productLine + more), PAGE.margin + 10, y + 66, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    return y + height + 12;
+  }
+
+  private drawSolarProjectSummary(
+    doc: PDFKit.PDFDocument,
+    y: number,
+    project: Extract<NonNullable<CalculationResult['projectSummary']>, { type: 'solar' }>,
+    text: (typeof COPY)[Locale],
+    locale: Locale,
+  ): number {
+    const connectionLabels = locale === 'ru'
+      ? { grid: 'Сетевая', hybrid: 'Гибридная', off_grid: 'Автономная' }
+      : { grid: 'On-grid', hybrid: 'Hibridă', off_grid: 'Off-grid' };
+    const architectureLabels = locale === 'ru'
+      ? { string: 'Стринговая', string_optimizers: 'Стринговая + оптимизаторы', microinverter: 'Микроинверторы' }
+      : { string: 'String', string_optimizers: 'String + optimizatoare', microinverter: 'Microinvertoare' };
+    const statusLabels = locale === 'ru'
+      ? { available: 'есть', submitted: 'подано', not_required: 'не требуется', required_missing: 'отсутствует', unknown: 'не определено' }
+      : { available: 'disponibil', submitted: 'depus', not_required: 'nu se cere', required_missing: 'lipsește', unknown: 'neclar' };
+    const documents = locale === 'ru'
+      ? `Заявка DSO: ${statusLabels[project.documents.gridApplicationStatus]} · Условия подключения: ${statusLabels[project.documents.connectionNoticeStatus]} · Электропроект: ${statusLabels[project.documents.electricalProjectStatus]} · Ввод: ${statusLabels[project.documents.commissioningStatus]}`
+      : `Cerere OSD: ${statusLabels[project.documents.gridApplicationStatus]} · Aviz racordare: ${statusLabels[project.documents.connectionNoticeStatus]} · Proiect electric: ${statusLabels[project.documents.electricalProjectStatus]} · Punere în funcțiune: ${statusLabels[project.documents.commissioningStatus]}`;
+    const milestones = project.milestones.slice(0, 3)
+      .map((item) => `${item.name || '—'} ${item.paymentPct}% / ${item.durationDays} ${text.days}`)
+      .join(' · ');
+    const more = project.milestones.length > 3 ? ` · +${project.milestones.length - 3}` : '';
+    const height = milestones ? 91 : 76;
+    doc.roundedRect(PAGE.margin, y, PAGE.width, height, 12).fill(COLOR.white);
+    const values: Array<[string, string]> = [
+      [text.object, project.title || '—'],
+      [text.location, project.location || '—'],
+      [locale === 'ru' ? 'Система' : 'Sistem', `${connectionLabels[project.connectionMode]} · ${architectureLabels[project.architecture]}`],
+      ['DC / AC', `${project.dcPowerKwp} kWp / ${project.acPowerKw} kW`],
+      [locale === 'ru' ? 'Панели / накопитель' : 'Panouri / stocare', `${project.panelCount} / ${project.batteryUsableKwh} kWh`],
+    ];
+    const width = PAGE.width / values.length;
+    values.forEach(([label, value], index) => {
+      const x = PAGE.margin + index * width;
+      doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(5.8).text(label.toUpperCase(), x + 10, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x + 10, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
+    });
+    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(documents), PAGE.margin + 10, y + 49, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    if (milestones) doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(milestones + more), PAGE.margin + 10, y + 66, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    return y + height + 12;
+  }
+
+  private drawFacadeProjectSummary(
+    doc: PDFKit.PDFDocument,
+    y: number,
+    project: Extract<NonNullable<CalculationResult['projectSummary']>, { type: 'facade' }>,
+    text: (typeof COPY)[Locale],
+    locale: Locale,
+  ): number {
+    const workLabels = locale === 'ru'
+      ? { new: 'Утепление', renovation: 'Реконструкция', repair: 'Ремонт', painting: 'Покраска' }
+      : { new: 'Izolare', renovation: 'Renovare', repair: 'Reparație', painting: 'Vopsire' };
+    const height = 68;
+    doc.roundedRect(PAGE.margin, y, PAGE.width, height, 12).fill(COLOR.white);
+    const values: Array<[string, string]> = [
+      [text.object, project.title || '—'],
+      [text.location, project.location || '—'],
+      [locale === 'ru' ? 'Работы' : 'Lucrări', workLabels[project.workType]],
+      [locale === 'ru' ? 'Площадь' : 'Suprafață', `${project.netAreaM2} m² net / ${project.grossAreaM2} m² brut`],
+      [locale === 'ru' ? 'Зоны' : 'Zone', String(project.zoneCount)],
+    ];
+    const width = PAGE.width / values.length;
+    values.forEach(([label, value], index) => {
+      const x = PAGE.margin + index * width;
+      doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(5.8).text(label.toUpperCase(), x + 10, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x + 10, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
+    });
+    const handover = project.handoverIncluded
+      ? (locale === 'ru' ? 'Приёмка включена' : 'Predare inclusă')
+      : (locale === 'ru' ? 'Без отдельной приёмки' : 'Fără predare separată');
+    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(handover), PAGE.margin + 10, y + 50, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    return y + height + 12;
+  }
+
   private drawQuality(
     doc: PDFKit.PDFDocument,
     y: number,
@@ -349,15 +525,23 @@ export class EstimatePdfService {
       width: 220,
       lineBreak: false,
     });
-    const details = [
+    const hasDetailedResources = result.resourceTotals.equipment > 0 || result.resourceTotals.subcontract > 0;
+    const details: ReadonlyArray<readonly [string, number]> = hasDetailedResources ? [
+      [text.labor, result.resourceTotals.labor],
+      [text.material, result.resourceTotals.material],
+      [text.equipment, result.resourceTotals.equipment],
+      [text.subcontract, result.resourceTotals.subcontract],
+    ] : [
       [text.labor, result.totals.laborTotal],
       [text.material, result.totals.materialTotal],
       [text.subtotal, result.totals.subtotal],
-    ] as const;
+    ];
+    const detailWidth = hasDetailedResources ? 61 : 78;
+    const detailStart = hasDetailedResources ? 252 : 270;
     details.forEach(([label, value], index) => {
-      const x = PAGE.margin + 270 + index * 78;
-      doc.fillColor('#B9CDD3').font('SmetaRegular').fontSize(6.3).text(label, x, y + 22, { width: 70, lineBreak: false });
-      doc.fillColor(COLOR.white).font('SmetaBold').fontSize(7.8).text(this.formatMoney(value), x, y + 40, { width: 70, lineBreak: false, ellipsis: true });
+      const x = PAGE.margin + detailStart + index * detailWidth;
+      doc.fillColor('#B9CDD3').font('SmetaRegular').fontSize(6.3).text(label, x, y + 22, { width: detailWidth - 7, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.white).font('SmetaBold').fontSize(7.8).text(this.formatMoney(value), x, y + 40, { width: detailWidth - 7, lineBreak: false, ellipsis: true });
     });
     return y + 96;
   }

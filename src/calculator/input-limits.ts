@@ -23,7 +23,10 @@ function sanitizeObject(
   const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const [key, raw] of entries) {
     counter.count += 1;
-    if (counter.count > 800) throw new BadRequestException(`${label} is too complex`);
+    // Structured professional builders contain many explicit fields per line.
+    // Keep a hard payload-complexity ceiling, but allow realistic schedules
+    // (for example dozens of distinct windows and doors) to pass validation.
+    if (counter.count > 20_000) throw new BadRequestException(`${label} is too complex`);
     if (BLOCKED_KEYS.has(key) || !SAFE_KEY.test(key)) {
       throw new BadRequestException(`${label} contains an invalid key`);
     }

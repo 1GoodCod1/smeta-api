@@ -1,5 +1,6 @@
 import type { Plan2dData } from '../../plan2d.types';
 import { readNumber, type MeasurementMap } from '../category-shared.util';
+import { equipmentSaleUnitMdl, readItProject } from './it-hardware-project';
 
 const FIELDS_BY_MODULE = {
   diagnostic_hw: [
@@ -57,6 +58,18 @@ export function deriveItHardwareMeasurements(
   base: MeasurementMap,
 ): MeasurementMap {
   const measurements: MeasurementMap = { ...base };
+  const project = readItProject(diagnostic?.itProject);
+  if (project) {
+    for (const fieldKeys of Object.values(FIELDS_BY_MODULE)) {
+      for (const fieldKey of fieldKeys) measurements[fieldKey] = 0;
+    }
+    measurements.itDeviceCount = project.devices.length;
+    measurements.itEquipmentLineCount = project.devices.reduce((sum, device) => sum + device.equipment.length, 0);
+    measurements.itServiceLineCount = project.generalServices.length + project.devices.reduce((sum, device) => sum + device.services.length, 0);
+    measurements.itEquipmentSaleTotal = project.devices.reduce((total, device) => total + device.equipment.reduce((sum, item) => sum + item.quantity * equipmentSaleUnitMdl(item), 0), 0);
+    measurements.itServiceSaleTotal = [...project.generalServices, ...project.devices.flatMap((device) => device.services)].reduce((sum, item) => sum + item.quantity * item.unitPriceMdl, 0);
+    return measurements;
+  }
   const enabled = enabledModules(diagnostic);
 
   for (const [moduleKey, fieldKeys] of Object.entries(FIELDS_BY_MODULE)) {

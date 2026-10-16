@@ -4,7 +4,7 @@ export type FinishingWorkType =
   | 'demolition' | 'preparation' | 'plaster' | 'partition' | 'putty' | 'paint'
   | 'decorative_plaster' | 'wallpaper' | 'ceiling_finish' | 'drywall' | 'stretch_ceiling'
   | 'waterproofing' | 'tile' | 'screed' | 'flooring' | 'parquet' | 'baseboards'
-  | 'slopes' | 'cleaning';
+  | 'slopes' | 'joint_tape' | 'frame_profile' | 'cleaning';
 
 export type FinishingSurface = 'walls' | 'floor' | 'ceiling' | 'linear' | 'other';
 export type FinishingWork = { id: string; type: FinishingWorkType; surface: FinishingSurface; quantity: number; note: string };
@@ -33,7 +33,7 @@ export type FinishingProject = {
 };
 
 const ROOM_TYPES = new Set<FinishingRoomType>(['living','bedroom','kitchen','bathroom','hallway','office','technical','other']);
-const WORK_TYPES = new Set<FinishingWorkType>(['demolition','preparation','plaster','partition','putty','paint','decorative_plaster','wallpaper','ceiling_finish','drywall','stretch_ceiling','waterproofing','tile','screed','flooring','parquet','baseboards','slopes','cleaning']);
+const WORK_TYPES = new Set<FinishingWorkType>(['demolition','preparation','plaster','partition','putty','paint','decorative_plaster','wallpaper','ceiling_finish','drywall','stretch_ceiling','waterproofing','tile','screed','flooring','parquet','baseboards','slopes','joint_tape','frame_profile','cleaning']);
 const SURFACES = new Set<FinishingSurface>(['walls','floor','ceiling','linear','other']);
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -98,5 +98,5 @@ export const FINISHING_WORK_QTY_KEYS: Record<FinishingWorkType, string> = {
   putty: 'puttyArea', paint: 'paintArea', decorative_plaster: 'decorativePlasterArea', wallpaper: 'wallpaperArea',
   ceiling_finish: 'ceilingArea', drywall: 'drywallArea', stretch_ceiling: 'stretchCeilingArea',
   waterproofing: 'waterproofingArea', tile: 'tileArea', screed: 'screedArea', flooring: 'flooringArea', parquet: 'parquetArea',
-  baseboards: 'baseboardLengthM', slopes: 'doorSlopeLengthM', cleaning: 'cleaningArea',
+  baseboards: 'baseboardLengthM', slopes: 'doorSlopeLengthM', joint_tape: 'jointTapeLengthM', frame_profile: 'frameProfileLengthM', cleaning: 'cleaningArea',
 };

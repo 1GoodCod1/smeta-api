@@ -36,7 +36,7 @@ function collectKnownDiagnosticKeys(config: EstimateBlueprintConfig): Set<string
   // Versioned project objects are structured inputs used by category toolkits.
   // They are parsed and bounded by their pricing adapters; keeping them outside
   // generic custom fields prevents the generic form from rendering raw JSON.
-  const keys = new Set<string>([ENABLED_WORK_MODULES_KEY, 'materialIncluded', 'plumbingProject', 'electricalProject', 'finishingProject', 'facadeProject', 'climateProject']);
+  const keys = new Set<string>([ENABLED_WORK_MODULES_KEY, 'materialIncluded', 'plumbingProject', 'electricalProject', 'finishingProject', 'facadeProject', 'climateProject', 'itProject', 'webProject', 'constructionProject', 'roofProject', 'windowsDoorsProject', 'solarProject', 'pavingProject']);
   for (const field of config.customFields ?? []) {
     keys.add(field.key);
   }

@@ -1,7 +1,7 @@
 import type { Plan2dData } from '../../plan2d.types';
 import { round2 } from '../../../estimate.constants';
 import { readNumber, type MeasurementMap } from '../category-shared.util';
-import { FACADE_WORK_QTY_KEYS, readFacadeProject } from './facade-project';
+import { aggregateFacadeDowelQty, aggregateFacadeWorkQuantity, effectiveFacadeAreas, FACADE_WORK_QTY_KEYS, readFacadeProject } from './facade-project';
 
 const FACADE_QUANTITY_KEYS = [
   'scaffoldingArea', 'oldPlasterArea', 'preparationArea', 'repairArea', 'insulationArea',
@@ -37,13 +37,16 @@ export function deriveFatadeMeasurements(
     measurements.dowelQty = 0;
 
     for (const zone of project.zones) {
-      measurements.facadeArea += zone.netAreaM2;
+      const areas = effectiveFacadeAreas(zone);
+      measurements.facadeArea += areas.netAreaM2;
       const insulationArea = zone.works
-        .filter((work) => work.type === 'insulation')
+        .filter((work) => work.type === 'insulation' && work.scope !== 'project')
         .reduce((sum, work) => sum + work.quantity, 0);
       measurements.insulationVolumeM3 += insulationArea * zone.insulationThicknessCm / 100;
-      if (insulationArea > 0) measurements.dowelQty += zone.dowelQty;
-      for (const work of zone.works) measurements[FACADE_WORK_QTY_KEYS[work.type]] += work.quantity;
+    }
+    measurements.dowelQty = aggregateFacadeDowelQty(project);
+    for (const type of Object.keys(FACADE_WORK_QTY_KEYS) as Array<keyof typeof FACADE_WORK_QTY_KEYS>) {
+      measurements[FACADE_WORK_QTY_KEYS[type]] = aggregateFacadeWorkQuantity(project, type);
     }
 
     for (const key of ['facadeArea', ...FACADE_QUANTITY_KEYS, 'insulationVolumeM3', 'dowelQty'] as const) {

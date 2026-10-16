@@ -22,6 +22,8 @@ const FINISHING_QUANTITY_KEYS = [
   'parquetArea',
   'baseboardLengthM',
   'doorSlopeLengthM',
+  'jointTapeLengthM',
+  'frameProfileLengthM',
   'cleaningArea',
 ] as const;
 

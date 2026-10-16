@@ -2,6 +2,12 @@ import type { BlueprintPricingRule, EstimateBlueprintConfig } from '../pricing.t
 import { isEstimateServiceCategorySlug } from '../../../../common/constants/estimate-category-slugs.constants';
 import { CUSTOM_PRICING_KEYS, readOptionalPositiveNumber } from '../shared/pricing-shared.util';
 import type { CustomPricingOverrideResult, MeasurementMap } from './pricing-engine.types';
+import { appendItProjectPricing, readItProject } from '../category/it-hardware/it-hardware-project';
+import { appendWebProjectPricing, readWebProject } from '../category/it-web/web-project';
+import { appendConstructionProjectPricing, readConstructionProject } from '../category/constructii/construction-project';
+import { appendRoofProjectPricing, readRoofProject } from '../category/roofing/roof-project';
+import { appendWindowsDoorsProjectPricing, readWindowsDoorsProject } from '../category/windows-doors/windows-doors-project';
+import { appendSolarProjectPricing, readSolarProject } from '../category/solar/solar-project';
 
 function resolveCustomSqmStageCode(stages: Array<{ code: string }>): string {
   return (
@@ -102,7 +108,7 @@ export function applyCustomPricingOverrides(
   const customUnitPriceSqm = estimatorOnly
     ? undefined
     : readOptionalPositiveNumber(diagnosticAnswers, CUSTOM_PRICING_KEYS.unitPriceSqm);
-  const customDurationDays = readOptionalPositiveNumber(
+  let customDurationDays = readOptionalPositiveNumber(
     diagnosticAnswers,
     CUSTOM_PRICING_KEYS.durationDays,
   );
@@ -115,6 +121,52 @@ export function applyCustomPricingOverrides(
 
   const nextMeasurements = { ...measurements };
   let nextRules = [...rules];
+
+  if (categorySlug === 'it-hardware') {
+    const project = readItProject(diagnosticAnswers?.itProject);
+    if (project) nextRules = appendItProjectPricing(nextMeasurements, nextRules, project);
+  }
+  if (categorySlug === 'it-web') {
+    const project = readWebProject(diagnosticAnswers?.webProject);
+    if (project) {
+      nextRules = appendWebProjectPricing(nextMeasurements, nextRules, project);
+      // The structured project is authoritative; do not reuse a hidden legacy
+      // duration left in an older saved estimate.
+      customDurationDays = project.totalDurationDays > 0 ? project.totalDurationDays : undefined;
+    }
+  }
+  if (categorySlug === 'constructii') {
+    const project = readConstructionProject(diagnosticAnswers?.constructionProject);
+    if (project) {
+      nextRules = appendConstructionProjectPricing(nextMeasurements, nextRules, project);
+      customDurationDays = project.totalDurationDays > 0 ? project.totalDurationDays : undefined;
+    }
+  }
+  if (categorySlug === 'acoperis') {
+    const project = readRoofProject(diagnosticAnswers?.roofProject);
+    if (project) {
+      // Structured roof rows replace the legacy catalogue completely: every
+      // quantity and final unit price is visible in the roof constructor.
+      nextRules = appendRoofProjectPricing(nextMeasurements, project);
+      customDurationDays = project.totalDurationDays > 0 ? project.totalDurationDays : undefined;
+    }
+  }
+  if (categorySlug === 'okna-dveri') {
+    const project = readWindowsDoorsProject(diagnosticAnswers?.windowsDoorsProject);
+    if (project) {
+      nextRules = appendWindowsDoorsProjectPricing(nextMeasurements, project);
+      customDurationDays = project.totalDurationDays > 0 ? project.totalDurationDays : undefined;
+    }
+  }
+  if (categorySlug === 'panouri-solare') {
+    const project = readSolarProject(diagnosticAnswers?.solarProject);
+    if (project) {
+      // Structured solar rows are authoritative: equipment, installation,
+      // routes, protection and services all carry explicit final prices.
+      nextRules = appendSolarProjectPricing(nextMeasurements, project);
+      customDurationDays = project.totalDurationDays > 0 ? project.totalDurationDays : undefined;
+    }
+  }
 
   if (customLaborHours) {
     nextMeasurements.laborHours = customLaborHours;

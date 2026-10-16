@@ -1,6 +1,7 @@
 import type { Plan2dData } from '../../plan2d.types';
 import { readNumber, type MeasurementMap } from '../category-shared.util';
 import type { CompanyPricingModifiers } from '../../../../../../prisma/estimates/estimate-pricing-modifiers';
+import { readSolarProject, solarAcPowerKw, solarBatteryUsableKwh, solarDcPowerKwp } from './solar-project';
 
 const FIELDS_BY_MODULE = {
   survey: ['surveyHours', 'roofInspectionHours'],
@@ -48,6 +49,17 @@ export function derivePanouriSolareMeasurements(
   overrides?: CompanyPricingModifiers | null,
 ): MeasurementMap {
   const measurements: MeasurementMap = { ...base };
+  const project = readSolarProject(diagnostic?.solarProject);
+  if (project) {
+    measurements.solarProjectZoneCount = project.zones.length;
+    measurements.solarProjectPanelCount = project.panels.reduce((sum, item) => sum + item.count, 0);
+    measurements.solarProjectInverterCount = project.inverters.reduce((sum, item) => sum + item.count, 0);
+    measurements.solarProjectStringCount = project.strings.length;
+    measurements.solarProjectDcPowerKwp = solarDcPowerKwp(project);
+    measurements.solarProjectAcPowerKw = solarAcPowerKw(project);
+    measurements.solarProjectBatteryUsableKwh = solarBatteryUsableKwh(project);
+    return measurements;
+  }
   const enabled = enabledModules(diagnostic);
   void plan2d;
   void overrides;

@@ -12,6 +12,7 @@ type CostDefinition = {
   descriptionRu: string;
   stageCode: string;
   moduleKey?: string;
+  resourceType?: 'labor' | 'material' | 'equipment' | 'subcontract';
 };
 
 type ProfessionalExtension = {
@@ -30,7 +31,8 @@ const cost = (
   descriptionRu: string,
   stageCode: string,
   moduleKey?: string,
-): CostDefinition => ({ key, label, labelRu, description, descriptionRu, stageCode, moduleKey });
+  resourceType?: CostDefinition['resourceType'],
+): CostDefinition => ({ key, label, labelRu, description, descriptionRu, stageCode, moduleKey, resourceType });
 
 const EXTENSIONS: Record<string, ProfessionalExtension> = {
   santehnika: {
@@ -81,7 +83,7 @@ const EXTENSIONS: Record<string, ProfessionalExtension> = {
     usesRoomPlan: false,
     summary: 'Deviz de acoperis pe geometrie, straturi, accesorii, siguranta si logistica.',
     summaryRu: 'Смета кровли по геометрии, слоям, доборным элементам, безопасности и логистике.',
-    criticalFieldKeys: ['baseArea', 'roofSlope'],
+    criticalFieldKeys: [],
     costs: [
       cost('roofFastenersCost', 'Elemente de fixare si etansare', 'Крепёж и герметизация', 'Suruburi, benzi, etansanti si elemente auxiliare', 'Саморезы, ленты, герметики и вспомогательные элементы', 'invelitoare'),
       cost('roofCraneTransportCost', 'Macara, transport si ridicare', 'Кран, доставка и подъём', 'Transport, macara si ridicarea materialelor', 'Доставка, кран и подъём материалов', 'schela'),
@@ -94,9 +96,9 @@ const EXTENSIONS: Record<string, ProfessionalExtension> = {
     summaryRu: 'Смета фасада с системой утепления, проёмами, лесами и узлами.',
     criticalFieldKeys: ['facadeArea'],
     costs: [
-      cost('facadeSystemQuoteCost', 'Materiale speciale - oferta furnizor', 'Специальные фасадные материалы по предложению', 'Materiale speciale care nu sunt incluse in preturile unitare', 'Специальные материалы, не включённые в цены за единицу', 'izolatie', 'insulation'),
-      cost('scaffoldingTransportCost', 'Chirie, transport si protectii schela', 'Аренда, доставка и защита для лесов', 'Costul real al chiriei, transportului, plaselor si protectiilor pietonale', 'Фактическая стоимость аренды, доставки, сеток и защиты пешеходов', 'schela_montaj', 'scaffolding'),
-      cost('facadeDisposalCost', 'Evacuare deseuri de fatada', 'Вывоз фасадных отходов', 'Incarcare si evacuare tencuiala si ambalaje conform ofertei reale', 'Погрузка и вывоз штукатурки и упаковки по фактическому предложению', 'demolare_tencuiala', 'facade_demolition'),
+      cost('facadeSystemQuoteCost', 'Materiale speciale - oferta furnizor', 'Специальные фасадные материалы по предложению', 'Materiale speciale care nu sunt incluse in preturile unitare', 'Специальные материалы, не включённые в цены за единицу', 'izolatie', 'insulation', 'material'),
+      cost('scaffoldingTransportCost', 'Chirie, transport si protectii schela', 'Аренда, доставка и защита для лесов', 'Costul real al chiriei, transportului, plaselor si protectiilor pietonale', 'Фактическая стоимость аренды, доставки, сеток и защиты пешеходов', 'schela_montaj', 'scaffolding', 'equipment'),
+      cost('facadeDisposalCost', 'Evacuare deseuri de fatada', 'Вывоз фасадных отходов', 'Incarcare si evacuare tencuiala si ambalaje conform ofertei reale', 'Погрузка и вывоз штукатурки и упаковки по фактическому предложению', 'demolare_tencuiala', 'facade_demolition', 'subcontract'),
     ],
   },
   'okna-dveri': {
@@ -208,6 +210,7 @@ function buildCostRule(item: CostDefinition): BlueprintPricingRule {
     qtyKey: item.key,
     unitPrice: 1,
     kind: 'material',
+    resourceType: item.resourceType,
     moduleKey: item.moduleKey,
     enabledWhen: { anyQtyKeys: [item.key] },
   };

@@ -96,6 +96,7 @@ export function buildLinesFromRules(
       lineTotal,
       source: 'rule',
       kind,
+      resourceType: rule.resourceType,
     });
   }
 

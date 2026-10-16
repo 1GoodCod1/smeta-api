@@ -1,5 +1,6 @@
 import type { Plan2dData } from '../../plan2d.types';
 import { readNumber, type MeasurementMap } from '../category-shared.util';
+import { readWebProject } from './web-project';
 
 const FIELDS_BY_MODULE = {
   discovery: ['discoveryHours', 'technicalSpecificationHours'],
@@ -47,7 +48,11 @@ export function deriveItWebMeasurements(
   base: MeasurementMap,
 ): MeasurementMap {
   const measurements: MeasurementMap = { ...base };
-  const enabled = enabledModules(diagnostic);
+  // The structured builder owns the entire scope. Ignore stale legacy module
+  // switches so an estimate cannot charge the same work twice.
+  const enabled = readWebProject(diagnostic?.webProject)
+    ? new Set<string>()
+    : enabledModules(diagnostic);
 
   for (const [moduleKey, fieldKeys] of Object.entries(FIELDS_BY_MODULE)) {
     const active = enabled.has(moduleKey);

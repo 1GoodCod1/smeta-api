@@ -87,6 +87,7 @@ export type BlueprintPricingRule = {
   unitPrice: number;
   wastePct?: number;
   kind?: 'labor' | 'material';
+  resourceType?: 'labor' | 'material' | 'equipment' | 'subcontract';
   moduleKey?: string;
   enabledWhen?: BlueprintPricingRuleEnabledWhen;
   laborUnitPriceMultiplierKey?: string;

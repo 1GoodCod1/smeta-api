@@ -12,6 +12,7 @@ export type PricingRuleLine = {
   lineTotal: number;
   source: string;
   kind: 'labor' | 'material';
+  resourceType?: 'labor' | 'material' | 'equipment' | 'subcontract';
 };
 
 export type BuildLinesFromRulesOptions = {
