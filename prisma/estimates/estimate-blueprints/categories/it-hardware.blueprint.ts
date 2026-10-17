@@ -222,6 +222,7 @@ const modules: ModuleDefinition[] = [
 
 export const itHardwareBlueprint: EstimateBlueprintConfig = baseConfig({
   wizardSteps: ['object', 'diagnostic', 'stages', 'review'],
+  estimatorOnlyPricing: true,
   siteFloorApplicable: false,
   urgencyImpact: { urgent: 1.15, emergency: 1.3 },
   siteTypes: [

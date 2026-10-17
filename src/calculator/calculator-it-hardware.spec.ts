@@ -55,6 +55,27 @@ describe('CalculatorService structured IT hardware', () => {
     ]));
   });
 
+  it('ignores stale legacy catalogue quantities when a structured project is present', () => {
+    const calculator = new CalculatorService(new EstimatePricingEngine());
+    const result = calculator.calculate({
+      categorySlug: 'it-hardware',
+      locale: 'ru',
+      diagnostic: {
+        itProject: project(),
+        enabledWorkModules: ['core_components', 'diagnostic_hw'],
+        cpuCount: 99,
+        desktopDiagnosticCount: 5,
+      },
+      unitPrices: {},
+      marginPct: 40,
+      riskReservePct: 0,
+      vatRate: 0,
+    });
+
+    expect(result.totals.grandTotal).toBe(2500);
+    expect(result.stages.flatMap((stage) => stage.lines).some((line) => line.description.includes('Procesor (CPU)'))).toBe(false);
+  });
+
   it('prices structured cabling by meter and tracks network acceptance', () => {
     const calculator = new CalculatorService(new EstimatePricingEngine());
     const input = project();

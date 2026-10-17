@@ -13,6 +13,9 @@ export type SolarZone = {
   id: string; name: string; mountingType: string; usableAreaM2: number; tiltDeg: number; azimuthDeg: number;
   shadingPct: number; roofCovering: string; structureConfirmed: boolean; fireAccessConfirmed: boolean;
   waterproofingConfirmed: boolean; railLengthM: number; anchorCount: number; ballastKg: number; notes: string;
+  railMaterialUnitPriceMdl: number; railLaborUnitPriceMdl: number;
+  anchorMaterialUnitPriceMdl: number; anchorLaborUnitPriceMdl: number;
+  ballastMaterialUnitPriceMdl: number;
 };
 export type SolarPanel = {
   id: string; zoneId: string; manufacturer: string; model: string; count: number; powerW: number;
@@ -28,6 +31,10 @@ export type SolarInverter = {
   installationUnitPriceMdl: number; supplier: string; quoteDate: string; priceSource: string;
   sourceCurrency: string; sourceUnitPrice: number; sourceExchangeRate: number; warrantyYears: number;
   gridCodeConfirmed: boolean; documentsConfirmed: boolean;
+};
+export type SolarOptimizer = {
+  id: string; panelId: string; zoneId: string; manufacturer: string; model: string; count: number;
+  supplyUnitPriceMdl: number; installationUnitPriceMdl: number;
 };
 export type SolarBattery = {
   id: string; manufacturer: string; model: string; chemistry: string; count: number;
@@ -67,7 +74,7 @@ export type SolarProject = {
   antiIslandingConfirmed: boolean; labelsIncluded: boolean; testReportIncluded: boolean;
   asBuiltIncluded: boolean; warrantiesIncluded: boolean; monitoringHandoverIncluded: boolean;
   zones: SolarZone[]; panels: SolarPanel[]; inverters: SolarInverter[]; batteries: SolarBattery[];
-  strings: SolarString[]; routes: SolarRoute[]; protections: SolarProtection[];
+  optimizers: SolarOptimizer[]; strings: SolarString[]; routes: SolarRoute[]; protections: SolarProtection[];
   workItems: SolarWorkItem[]; milestones: SolarMilestone[];
 };
 
@@ -108,6 +115,11 @@ export function readSolarProject(value: unknown): SolarProject | null {
     structureConfirmed: bool(item.structureConfirmed), fireAccessConfirmed: bool(item.fireAccessConfirmed),
     waterproofingConfirmed: bool(item.waterproofingConfirmed), railLengthM: positive(item.railLengthM),
     anchorCount: integer(item.anchorCount), ballastKg: positive(item.ballastKg), notes: text(item.notes),
+    railMaterialUnitPriceMdl: positive(item.railMaterialUnitPriceMdl, 100_000_000),
+    railLaborUnitPriceMdl: positive(item.railLaborUnitPriceMdl, 100_000_000),
+    anchorMaterialUnitPriceMdl: positive(item.anchorMaterialUnitPriceMdl, 100_000_000),
+    anchorLaborUnitPriceMdl: positive(item.anchorLaborUnitPriceMdl, 100_000_000),
+    ballastMaterialUnitPriceMdl: positive(item.ballastMaterialUnitPriceMdl, 100_000_000),
   }));
   const panels = list(source.panels, 200, (item, index) => ({
     id: id(item, `panel-${index}`), zoneId: text(item.zoneId, '', 64),
@@ -141,6 +153,12 @@ export function readSolarProject(value: unknown): SolarProject | null {
     sourceExchangeRate: positive(item.sourceExchangeRate, 100_000, 1),
     warrantyYears: positive(item.warrantyYears, 100), gridCodeConfirmed: bool(item.gridCodeConfirmed),
     documentsConfirmed: bool(item.documentsConfirmed),
+  }));
+  const optimizers = list(source.optimizers, 200, (item, index) => ({
+    id: id(item, `optimizer-${index}`), panelId: text(item.panelId, '', 64), zoneId: text(item.zoneId, '', 64),
+    manufacturer: text(item.manufacturer, '', 120), model: text(item.model, '', 120), count: integer(item.count),
+    supplyUnitPriceMdl: positive(item.supplyUnitPriceMdl, 100_000_000),
+    installationUnitPriceMdl: positive(item.installationUnitPriceMdl, 100_000_000),
   }));
   const batteries = list(source.batteries, 100, (item, index) => ({
     id: id(item, `battery-${index}`), manufacturer: text(item.manufacturer, '', 120),
@@ -222,7 +240,7 @@ export function readSolarProject(value: unknown): SolarProject | null {
     labelsIncluded: bool(source.labelsIncluded), testReportIncluded: bool(source.testReportIncluded),
     asBuiltIncluded: bool(source.asBuiltIncluded), warrantiesIncluded: bool(source.warrantiesIncluded),
     monitoringHandoverIncluded: bool(source.monitoringHandoverIncluded),
-    zones, panels, inverters, batteries, strings, routes, protections, workItems, milestones,
+    zones, panels, inverters, batteries, optimizers, strings, routes, protections, workItems, milestones,
   };
 }
 
@@ -286,6 +304,45 @@ function projectEntries(project: SolarProject): Entry[] {
     addPricedPair(entries, { stageCode: 'acumulatori', moduleKey: 'batteries', unit: 'buc', quantity: item.count },
       named(item.manufacturer, item.model, 'Acumulator'),
       item.supplyUnitPriceMdl, item.installationUnitPriceMdl);
+  }
+  for (const item of project.optimizers) {
+    addPricedPair(entries, { stageCode: 'optimizare', moduleKey: 'optimizers', unit: 'buc', quantity: item.count },
+      named(item.manufacturer, item.model, 'Optimizator'),
+      item.supplyUnitPriceMdl, item.installationUnitPriceMdl);
+  }
+  for (const zone of project.zones) {
+    const zoneLabel = zone.name || 'Zonă';
+    if (zone.railLengthM > 0) {
+      entries.push({
+        stageCode: 'structura', moduleKey: 'mounting_structure', unit: 'm', quantity: zone.railLengthM,
+        description: `${zoneLabel} — șină montaj — material`,
+        descriptionRu: `${zoneLabel} — направляющая — материал`,
+        unitPrice: zone.railMaterialUnitPriceMdl, kind: 'material', resourceType: 'material',
+      });
+      entries.push({
+        stageCode: 'structura', moduleKey: 'mounting_structure', unit: 'm', quantity: zone.railLengthM,
+        description: `${zoneLabel} — șină montaj — montaj`,
+        descriptionRu: `${zoneLabel} — направляющая — монтаж`,
+        unitPrice: zone.railLaborUnitPriceMdl, kind: 'labor', resourceType: 'labor',
+      });
+    }
+    if (zone.anchorCount > 0) {
+      addPricedPair(
+        entries,
+        { stageCode: 'structura', moduleKey: 'mounting_structure', unit: 'buc', quantity: zone.anchorCount },
+        `${zoneLabel} — ancora / cârlig`,
+        zone.anchorMaterialUnitPriceMdl,
+        zone.anchorLaborUnitPriceMdl,
+      );
+    }
+    if (zone.ballastKg > 0) {
+      entries.push({
+        stageCode: 'structura', moduleKey: 'mounting_structure', unit: 'kg', quantity: zone.ballastKg,
+        description: `${zoneLabel} — balast — material`,
+        descriptionRu: `${zoneLabel} — балласт — материал`,
+        unitPrice: zone.ballastMaterialUnitPriceMdl, kind: 'material', resourceType: 'material',
+      });
+    }
   }
   for (const item of project.routes) {
     const [stageCode, moduleKey] = routeMeta[item.kind];

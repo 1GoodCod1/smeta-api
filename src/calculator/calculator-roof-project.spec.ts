@@ -1,5 +1,6 @@
 import { EstimatePricingEngine } from '../modules/estimates/pricing/pricing-engine.service';
 import {
+  readRoofProject,
   roofZoneArea,
   type RoofItem,
   type RoofProject,
@@ -9,8 +10,8 @@ import { CalculatorService } from './calculator.service';
 
 function item(values: Partial<RoofItem>): RoofItem {
   return {
-    id: 'item', zoneId: 'zone', phaseType: 'covering', name: '', resourceType: 'labor',
-    unit: 'pcs', quantityBasis: 'manual', quantity: 0, reservePct: 0, unitPriceMdl: 0,
+    id: 'item', templateKey: '', zoneId: 'zone', phaseType: 'covering', name: '', resourceType: 'labor',
+    unit: 'pcs', quantityBasis: 'manual', quantity: 0, quantityFactor: 1, reservePct: 0, unitPriceMdl: 0,
     description: '', acceptanceCriteria: '', quantitySource: 'drawings', priceSource: 'estimator',
     supplier: '', quoteDate: '', sourceCurrency: 'MDL', sourceUnitPrice: 0, sourceExchangeRate: 1,
     ...values,
@@ -87,7 +88,25 @@ describe('CalculatorService structured roof project', () => {
     const result = calculate(input);
     expect(result.resourceTotals.equipment).toBe(1000);
     expect(result.resourceTotals.subcontract).toBe(800);
-    expect(result.stages.flatMap((stage) => stage.lines).find((line) => line.ruleKey.includes('roofProjectLine4'))?.unit).toBe('zi');
+    expect(result.stages.flatMap((stage) => stage.lines).find((line) => line.ruleKey === 'roof-project#lift')?.unit).toBe('дн.');
+  });
+
+  it('converts a measured basis into the selected final unit and applies reserve to pieces', () => {
+    const input = project();
+    input.zones[0].geometryMode = 'measured';
+    input.zones[0].measuredAreaM2 = 100;
+    input.items = [item({ id: 'fasteners', name: 'Fixări', resourceType: 'material', unit: 'pcs', quantityBasis: 'roof_area', quantityFactor: 8, reservePct: 10, unitPriceMdl: 2 })];
+    const result = calculate(input);
+    const line = result.stages.flatMap((stage) => stage.lines).find((row) => row.ruleKey === 'roof-project#fasteners');
+    expect(line).toMatchObject({ qty: 880, unit: 'шт.', lineTotal: 1760 });
+  });
+
+  it('migrates legacy linked quantities to their canonical unit', () => {
+    const input = project();
+    const { quantityFactor: _removedFactor, ...legacy } = { ...input.items[0], unit: 'm' as const };
+    const migrated = readRoofProject({ ...input, mode: 'lite', items: [legacy] });
+    expect(migrated?.mode).toBe('pro');
+    expect(migrated?.items[0]).toMatchObject({ unit: 'm2', quantityFactor: 1 });
   });
 
   it('checks insulated pitched layers per zone rather than globally', () => {

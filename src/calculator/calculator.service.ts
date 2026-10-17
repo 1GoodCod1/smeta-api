@@ -27,11 +27,11 @@ import { localizeBlueprint } from './blueprint-view';
 import { applyEstimatorUnitPrices } from './estimator-pricing';
 import { itProjectModules, readItProject } from '../modules/estimates/pricing/category/it-hardware/it-hardware-project';
 import { readWebProject, webProjectModules } from '../modules/estimates/pricing/category/it-web/web-project';
-import { constructionProjectModules, readConstructionProject } from '../modules/estimates/pricing/category/constructii/construction-project';
+import { constructionProjectModules, constructionStageDurations, readConstructionProject } from '../modules/estimates/pricing/category/constructii/construction-project';
 import { readRoofProject, roofProjectModules } from '../modules/estimates/pricing/category/roofing/roof-project';
 import { joineryArea, readWindowsDoorsProject, windowsDoorsProjectModules } from '../modules/estimates/pricing/category/windows-doors/windows-doors-project';
 import { readSolarProject, solarAcPowerKw, solarBatteryUsableKwh, solarDcPowerKwp, solarProjectModules } from '../modules/estimates/pricing/category/solar/solar-project';
-import { pavingProjectModules, readPavingProject } from '../modules/estimates/pricing/category/pavaj/paving-project';
+import { pavingProjectMeasurements, pavingProjectModules, readPavingProject } from '../modules/estimates/pricing/category/pavaj/paving-project';
 import { effectiveFacadeAreas, readFacadeProject } from '../modules/estimates/pricing/category/facade/facade-project';
 
 const PRICE_BOOK = {
@@ -41,6 +41,15 @@ const PRICE_BOOK = {
   region: 'Republica Moldova',
   pricedAt: null,
 } as const;
+
+const RU_PROJECT_UNITS: Record<string, string> = {
+  buc: 'шт.',
+  ore: 'ч',
+  zi: 'дн.',
+  'cursă': 'рейс',
+  set: 'компл.',
+  lot: 'лот',
+};
 
 type StageResult = {
   code: string;
@@ -179,6 +188,11 @@ export class CalculatorService {
       includeMaterials,
       diagnostic,
     });
+    if (locale === 'ru') {
+      lines = lines.map((line) => (line.ruleKey.startsWith('roof-project#') || line.ruleKey.startsWith('construction-project#'))
+        ? { ...line, unit: RU_PROJECT_UNITS[line.unit] ?? line.unit }
+        : line);
+    }
 
     lines = this.appendDefaultLabor(
       config,
@@ -249,7 +263,11 @@ export class CalculatorService {
         lines: stage.lines,
       };
     });
-    const stages = [...blueprintStages, ...customStageResults];
+    let stages = [...blueprintStages, ...customStageResults];
+    if (constructionProject) {
+      const durations = constructionStageDurations(constructionProject);
+      stages = stages.map((stage) => ({ ...stage, durationDays: durations.get(stage.code) ?? null }));
+    }
 
     const laborTotal = round2(stages.reduce((sum, stage) => sum + stage.laborTotal, 0));
     const materialTotal = round2(stages.reduce((sum, stage) => sum + stage.materialTotal, 0));
@@ -336,7 +354,35 @@ export class CalculatorService {
       },
       measurements,
       durationDays: customPricing.customDurationDays ?? null,
-      projectSummary: roofProject ? {
+      projectSummary: constructionProject ? {
+        type: 'construction' as const,
+        title: constructionProject.title,
+        location: constructionProject.location,
+        objectType: constructionProject.objectType,
+        workType: constructionProject.workType,
+        customerType: constructionProject.customerType,
+        grossAreaM2: constructionProject.grossAreaM2,
+        floors: constructionProject.floors,
+        quoteValidDays: constructionProject.quoteValidDays,
+        phaseCount: constructionProject.phases.filter((phase) => phase.items.some((item) => item.quantity > 0)).length,
+        documents: {
+          projectStatus: constructionProject.projectStatus,
+          geotechnicalStatus: constructionProject.geotechnicalStatus,
+          topographicStatus: constructionProject.topographicStatus,
+          urbanismCertificateStatus: constructionProject.urbanismCertificateStatus,
+          buildingPermitStatus: constructionProject.buildingPermitStatus,
+          landRightsConfirmed: constructionProject.landRightsConfirmed,
+          technicalSupervisorAssigned: constructionProject.technicalSupervisorAssigned,
+          responsibleTechnicalExecutorAssigned: constructionProject.responsibleTechnicalExecutorAssigned,
+          authorSupervisionIncluded: constructionProject.authorSupervisionIncluded,
+        },
+        milestones: constructionProject.milestones.map((milestone) => ({
+          name: milestone.name,
+          paymentPct: milestone.paymentPct,
+          durationDays: milestone.durationDays,
+          acceptance: milestone.acceptance,
+        })),
+      } : roofProject ? {
         type: 'roof' as const,
         title: roofProject.title,
         location: roofProject.location,
@@ -421,6 +467,15 @@ export class CalculatorService {
         grossAreaM2: round2(facadeProject.zones.reduce((sum, zone) => sum + effectiveFacadeAreas(zone).grossAreaM2, 0)),
         handoverIncluded: facadeProject.handoverIncluded,
         outsideCityKm: facadeProject.outsideCityKm,
+      } : pavingProject ? {
+        type: 'paving' as const,
+        title: pavingProject.title,
+        location: pavingProject.location || pavingProject.locality,
+        workType: pavingProject.workType,
+        zoneCount: pavingProject.zones.length,
+        pavementAreaM2: round2(pavingProjectMeasurements(pavingProject).pavementAreaM2 ?? 0),
+        outsideCityKm: pavingProject.outsideCityKm,
+        handoverIncluded: pavingProject.handoverIncluded,
       } : null,
       stages,
       resourceTotals,
@@ -658,6 +713,9 @@ export class CalculatorService {
       pavingDrainageOutletMissing: `Лотки без подтверждённой точки отвода воды: ${warning.params?.zones ?? ''}.`,
       pavingProSpecificationMissing: `Не заполнена спецификация брусчатки или источник объёмов: ${warning.params?.zones ?? ''}.`,
       pavingProHandoverMissing: `Не подтверждены контроль или документы сдачи: ${warning.params?.count ?? 0}.`,
+      pavingDoubleMaterialRisk: 'Указана и оферта на брусчатку (MDL), и площадь к заказу в m². Используйте либо цену за m², либо сумму оферты — не оба способа сразу.',
+      pavingRepeatedZoneQuantity: `Одинаковое количество в нескольких зонах будет просуммировано: ${warning.params?.keys ?? ''}. Для общего итога укажите объём один раз.`,
+      pavingConflictingBaseLayers: `Бетонное основание вместе со щебнем/песком в одной зоне — проверьте технологию: ${warning.params?.zones ?? ''}.`,
       noFenestration: 'Добавьте хотя бы одно окно или дверь.',
       joineryProjectEmpty: 'Добавьте хотя бы одно изделие: окно, дверь или сервис.',
       joineryScopeMissing: `Позиции без включённых работ: ${warning.params?.products ?? ''}.`,
@@ -749,21 +807,25 @@ export class CalculatorService {
       constructionProjectEmpty: 'Добавьте хотя бы одну работу, материал, технику или субподряд.',
       constructionEmptyPhase: `Этапы без позиций: ${warning.params?.phases ?? ''}.`,
       constructionItemNameMissing: `Позиции без названия: ${warning.params?.count ?? 0}.`,
-      constructionItemQuantityMissing: `Позиции без количества: ${warning.params?.count ?? 0}.`,
+      constructionItemQuantityMissing: `Незаполненные позиции в активных этапах: ${warning.params?.count ?? 0}.`,
       constructionItemPriceMissing: `Позиции без цены за единицу: ${warning.params?.count ?? 0}.`,
       constructionAcceptanceMissing: `Позиции без критерия приёмки: ${warning.params?.count ?? 0}.`,
       constructionQuantitySourceMissing: `Позиции без источника объёма: ${warning.params?.count ?? 0}.`,
       constructionPriceEvidenceMissing: `Позиции без полного источника цены: ${warning.params?.count ?? 0}.`,
       constructionForeignRateMissing: `Предложения в валюте без курса MDL: ${warning.params?.count ?? 0}.`,
+      constructionForeignPriceMismatch: `Цены в MDL не соответствуют исходной валютной цене и курсу: ${warning.params?.count ?? 0}.`,
       constructionHighReserve: `Материалы с запасом выше 20%: ${warning.params?.count ?? 0}.`,
       constructionScheduleMissing: 'Общий срок задаёт сметчик; сейчас он не указан.',
       constructionMilestonePercentMismatch: `Оплата по этапам составляет ${warning.params?.total ?? 0}% вместо 100%.`,
+      constructionMilestoneDurationMismatch: `Сумма сроков платежей — ${warning.params?.total ?? 0} дн., общий срок — ${warning.params?.projectTotal ?? 0} дн.`,
+      constructionPhaseDurationMissing: `Активные этапы без срока: ${warning.params?.count ?? 0}.`,
       constructionDesignNotVerified: 'Для конструктивных работ не подтверждён проверенный рабочий проект.',
       constructionGeotechnicalMissing: 'Для земляных работ или фундаментов не подтверждена геология.',
       constructionTopographyMissing: 'Топографическая съёмка не подтверждена.',
       constructionAuthorizationIncomplete: `Не подтверждены решения или документы по разрешению строительства: ${warning.params?.count ?? 0}.`,
       constructionLandRightsMissing: 'Не подтверждено право на участок или объект.',
       constructionSupervisionMissing: `Не подтверждены ответственные специалисты: ${warning.params?.count ?? 0}.`,
+      constructionAuthorSupervisionMissing: 'Для конструктивных работ не подтверждён авторский надзор.',
       constructionSafetyPlanMissing: 'Не подтверждён план безопасности и охраны здоровья на площадке.',
       constructionQualityDocumentsMissing: `Не подтверждены документы качества: ${warning.params?.count ?? 0}.`,
       constructionReceptionMissing: `Не подтверждены этапы приёмки: ${warning.params?.count ?? 0}.`,

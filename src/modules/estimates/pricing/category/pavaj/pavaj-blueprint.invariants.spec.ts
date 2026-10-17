@@ -98,4 +98,31 @@ describe('pavaj blueprint invariants', () => {
     ]));
     expect(keys).not.toContain('bordersTooShort');
   });
+
+  it('flags double material entry and conflicting base layers', () => {
+    const warnings = runSanityChecks(
+      'pavaj',
+      { pavementAreaM2: 40, paverSupplyAreaM2: 42 },
+      {
+        enabledWorkModules: ['paving', 'concrete_base', 'gravel'],
+        materialIncluded: true,
+        pavingMaterialQuoteCost: 15000,
+        pavingProject: {
+          version: 1,
+          zones: [{
+            id: 'z1',
+            name: 'Zona',
+            usage: 'car',
+            areaSource: 'measurement',
+            enabledModules: ['concrete_base', 'gravel', 'paving'],
+            quantities: { pavementAreaM2: 40, paverSupplyAreaM2: 42 },
+          }],
+        },
+      },
+      CATEGORY_BLUEPRINTS.pavaj,
+    );
+    const keys = warnings.map((warning) => warning.key);
+    expect(keys).toContain('pavingDoubleMaterialRisk');
+    expect(keys).toContain('pavingConflictingBaseLayers');
+  });
 });

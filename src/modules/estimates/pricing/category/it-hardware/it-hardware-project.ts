@@ -190,8 +190,9 @@ const SERVICE_STAGE: Record<ItServiceType, { stage: string; module: string; ro: 
   other: { stage: 'reparatie', module: 'repair', ro: 'Alt serviciu IT', ru: 'Другая IT-услуга' },
 };
 
-export function appendItProjectPricing(measurements: MeasurementMap, rules: BlueprintPricingRule[], project: ItProject): BlueprintPricingRule[] {
-  const next = [...rules]; let line = 0;
+export function buildItProjectPricingRules(measurements: MeasurementMap, project: ItProject): BlueprintPricingRule[] {
+  const next: BlueprintPricingRule[] = [];
+  let line = 0;
   const add = (rule: BlueprintPricingRule, quantity: number) => { const key = `itProjectLine${line++}`; measurements[key] = quantity; next.push({ ...rule, qtyKey: key, priceKey: `it-project#${key}` }); };
   for (const device of project.devices) {
     for (const item of device.equipment) {
@@ -216,6 +217,11 @@ export function appendItProjectPricing(measurements: MeasurementMap, rules: Blue
     add({ stageCode: meta.stage, description: service.description || meta.ro, descriptionRu: service.description || meta.ru, unit: service.unit, qtyKey: '', unitPrice: service.unitPriceMdl, kind: 'labor', moduleKey: meta.module }, service.quantity);
   }
   return next;
+}
+
+/** @deprecated Structured IT rows replace the legacy catalogue; prefer buildItProjectPricingRules. */
+export function appendItProjectPricing(measurements: MeasurementMap, rules: BlueprintPricingRule[], project: ItProject): BlueprintPricingRule[] {
+  return [...rules, ...buildItProjectPricingRules(measurements, project)];
 }
 
 export function itProjectModules(project: ItProject): string[] {

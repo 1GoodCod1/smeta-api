@@ -1,7 +1,6 @@
 import type { BlueprintPricingRule } from '../../../../../../prisma/estimates/estimate-blueprint-config.types';
 import type { MeasurementMap } from '../../engine/pricing-engine.types';
 
-export type ConstructionMode = 'lite' | 'pro';
 export type ConstructionWorkType = 'new' | 'extension' | 'reconstruction' | 'repair';
 export type ConstructionObjectType = 'house' | 'multi_residential' | 'commercial' | 'industrial' | 'civil_works' | 'other';
 export type ConstructionCustomerType = 'private' | 'business' | 'public';
@@ -46,7 +45,6 @@ export type ConstructionMilestone = { id: string; name: string; paymentPct: numb
 
 export type ConstructionProject = {
   version: 1;
-  mode: ConstructionMode;
   title: string;
   location: string;
   objectType: ConstructionObjectType;
@@ -75,7 +73,6 @@ export type ConstructionProject = {
   milestones: ConstructionMilestone[];
 };
 
-const MODES = new Set<ConstructionMode>(['lite','pro']);
 const WORK_TYPES = new Set<ConstructionWorkType>(['new','extension','reconstruction','repair']);
 const OBJECT_TYPES = new Set<ConstructionObjectType>(['house','multi_residential','commercial','industrial','civil_works','other']);
 const CUSTOMER_TYPES = new Set<ConstructionCustomerType>(['private','business','public']);
@@ -119,7 +116,7 @@ export function readConstructionProject(value: unknown): ConstructionProject | n
     const item = record(raw); return item ? [{ id: text(item.id, `milestone-${index}`, 64), name: text(item.name, '', 160), paymentPct: number(item.paymentPct, 100), durationDays: number(item.durationDays, 3650), acceptance: text(item.acceptance, '', 700) }] : [];
   });
   return {
-    version: 1, mode: choice(source.mode, MODES, 'lite'), title: text(source.title, '', 160), location: text(source.location, '', 240), objectType: choice(source.objectType, OBJECT_TYPES, 'house'), workType: choice(source.workType, WORK_TYPES, 'new'), customerType: choice(source.customerType, CUSTOMER_TYPES, 'private'), grossAreaM2: number(source.grossAreaM2, 10_000_000), floors: integer(source.floors, 500), quoteValidDays: integer(source.quoteValidDays, 365, 7), totalDurationDays: number(source.totalDurationDays, 3650),
+    version: 1, title: text(source.title, '', 160), location: text(source.location, '', 240), objectType: choice(source.objectType, OBJECT_TYPES, 'house'), workType: choice(source.workType, WORK_TYPES, 'new'), customerType: choice(source.customerType, CUSTOMER_TYPES, 'private'), grossAreaM2: number(source.grossAreaM2, 10_000_000), floors: integer(source.floors, 500), quoteValidDays: integer(source.quoteValidDays, 365, 7), totalDurationDays: number(source.totalDurationDays, 3650),
     projectStatus: choice(source.projectStatus, PROJECT_STATUSES, 'missing'), geotechnicalStatus: choice(source.geotechnicalStatus, DOCUMENT_STATUSES, 'unknown'), topographicStatus: choice(source.topographicStatus, DOCUMENT_STATUSES, 'unknown'), urbanismCertificateStatus: choice(source.urbanismCertificateStatus, DOCUMENT_STATUSES, 'unknown'), buildingPermitStatus: choice(source.buildingPermitStatus, DOCUMENT_STATUSES, 'unknown'),
     landRightsConfirmed: bool(source.landRightsConfirmed), technicalSupervisorAssigned: bool(source.technicalSupervisorAssigned), responsibleTechnicalExecutorAssigned: bool(source.responsibleTechnicalExecutorAssigned), authorSupervisionIncluded: bool(source.authorSupervisionIncluded), healthSafetyPlanIncluded: bool(source.healthSafetyPlanIncluded), technicalBookIncluded: bool(source.technicalBookIncluded), hiddenWorksRecordsIncluded: bool(source.hiddenWorksRecordsIncluded), materialCertificatesIncluded: bool(source.materialCertificatesIncluded), receptionAtCompletionIncluded: bool(source.receptionAtCompletionIncluded), finalReceptionIncluded: bool(source.finalReceptionIncluded), phases, milestones,
   };
@@ -129,34 +126,58 @@ const PHASE_META: Record<ConstructionPhaseType, { stage: string; module: string;
   engineering:{stage:'proiectare',module:'engineering',ro:'Proiectare și trasare',ru:'Проектирование и разбивка'}, site_setup:{stage:'organizare_santier',module:'site_setup',ro:'Organizare de șantier',ru:'Организация площадки'}, demolition:{stage:'demolari',module:'demolition',ro:'Demolări',ru:'Демонтаж'}, site_clearance:{stage:'curatare_teren',module:'site_clearance',ro:'Pregătirea terenului',ru:'Подготовка участка'}, excavation:{stage:'terasamente',module:'excavation',ro:'Terasamente',ru:'Земляные работы'}, subbase:{stage:'straturi_baza',module:'subbase',ro:'Straturi de bază',ru:'Основания'}, foundations:{stage:'fundatii',module:'foundations',ro:'Fundații',ru:'Фундаменты'}, piles:{stage:'piloti',module:'piles',ro:'Piloți',ru:'Сваи'}, basement:{stage:'subsol',module:'basement',ro:'Subsol',ru:'Подвал'}, waterproofing:{stage:'hidroizolatii',module:'waterproofing',ro:'Hidroizolații',ru:'Гидроизоляция'}, drainage:{stage:'drenaj',module:'drainage',ro:'Drenaj',ru:'Дренаж'}, ground_floor:{stage:'placa_sol',module:'ground_floor',ro:'Placă pe sol',ru:'Плита по грунту'}, concrete_frame:{stage:'cadru_beton',module:'concrete_frame',ro:'Cadru din beton',ru:'Железобетонный каркас'}, slabs:{stage:'plansee',module:'slabs',ro:'Planșee',ru:'Перекрытия'}, precast:{stage:'prefabricate',module:'precast',ro:'Prefabricate',ru:'Сборные конструкции'}, masonry:{stage:'zidarie',module:'masonry',ro:'Zidărie',ru:'Кладка'}, stairs:{stage:'scari',module:'stairs',ro:'Scări',ru:'Лестницы'}, retaining_walls:{stage:'ziduri_sprijin',module:'retaining_walls',ro:'Ziduri de sprijin',ru:'Подпорные стены'}, roof_structure:{stage:'structura_acoperis',module:'roof_structure',ro:'Structura acoperișului',ru:'Конструкция кровли'}, rough_utilities:{stage:'retele_exterioare',module:'rough_utilities',ro:'Rețele exterioare',ru:'Наружные сети'}, quality_control:{stage:'control_calitate',module:'quality_control',ro:'Controlul calității',ru:'Контроль качества'}, equipment:{stage:'utilaje',module:'equipment',ro:'Utilaje',ru:'Техника'}, logistics:{stage:'logistica',module:'logistics',ro:'Logistică',ru:'Логистика'}, handover:{stage:'predare',module:'handover',ro:'Predare',ru:'Сдача объекта'}, other:{stage:'proiectare',module:'engineering',ro:'Alte lucrări',ru:'Другие работы'},
 };
 
-const UNIT_LABELS = { m2:'m²',m3:'m³',m:'m',kg:'kg',pcs:'buc',hours:'ore',days:'buc',trip:'buc',set:'buc',lump:'buc' } as const satisfies Record<ConstructionUnit, 'm²' | 'm³' | 'm' | 'kg' | 'buc' | 'ore'>;
+const UNIT_LABELS = { m2:'m²',m3:'m³',m:'m',kg:'kg',pcs:'buc',hours:'ore',days:'zi',trip:'cursă',set:'set',lump:'lot' } as const satisfies Record<ConstructionUnit, 'm²' | 'm³' | 'm' | 'kg' | 'buc' | 'ore' | 'zi' | 'cursă' | 'set' | 'lot'>;
 
 export function constructionItemQuantity(item: ConstructionItem): number {
   return item.quantity * (item.resourceType === 'material' ? 1 + item.reservePct / 100 : 1);
 }
 
-export function appendConstructionProjectPricing(measurements: MeasurementMap, rules: BlueprintPricingRule[], project: ConstructionProject): BlueprintPricingRule[] {
-  const next = [...rules]; let line = 0;
+export function buildConstructionProjectPricingRules(measurements: MeasurementMap, project: ConstructionProject): BlueprintPricingRule[] {
+  const next: BlueprintPricingRule[] = [];
+  let line = 0;
   for (const phase of project.phases) {
     const meta = PHASE_META[phase.type];
     for (const item of phase.items) {
-      const quantity = constructionItemQuantity(item); if (quantity <= 0) continue;
-      const key = `constructionProjectLine${line++}`; measurements[key] = quantity;
+      const quantity = constructionItemQuantity(item);
+      if (quantity <= 0) continue;
+      const key = `constructionProjectLine${line++}`;
+      measurements[key] = quantity;
       const detailsRo = [item.description, item.acceptanceCriteria ? `acceptare: ${item.acceptanceCriteria}` : ''].filter(Boolean).join(' · ');
       const detailsRu = [item.description, item.acceptanceCriteria ? `приёмка: ${item.acceptanceCriteria}` : ''].filter(Boolean).join(' · ');
       const source = item.supplier ? ` (${item.supplier}${item.quoteDate ? `, ${item.quoteDate}` : ''})` : '';
       const kind = item.resourceType === 'material' || item.resourceType === 'equipment' ? 'material' : 'labor';
       next.push({
-        stageCode: meta.stage, moduleKey: meta.module,
+        stageCode: meta.stage,
+        moduleKey: meta.module,
         description: `${phase.name || meta.ro}: ${item.name || 'Poziție'}${source}${detailsRo ? ` — ${detailsRo}` : ''}`,
         descriptionRu: `${phase.name || meta.ru}: ${item.name || 'Позиция'}${source}${detailsRu ? ` — ${detailsRu}` : ''}`,
-        unit: UNIT_LABELS[item.unit], qtyKey: key, priceKey: `construction-project#${key}`, unitPrice: item.unitPriceMdl, kind,
+        unit: UNIT_LABELS[item.unit],
+        qtyKey: key,
+        priceKey: `construction-project#${key}`,
+        unitPrice: item.unitPriceMdl,
+        kind,
+        resourceType: item.resourceType,
       });
     }
   }
   return next;
 }
 
+/** @deprecated Prefer buildConstructionProjectPricingRules — structured rows replace the catalogue. */
+export function appendConstructionProjectPricing(measurements: MeasurementMap, rules: BlueprintPricingRule[], project: ConstructionProject): BlueprintPricingRule[] {
+  return [...rules, ...buildConstructionProjectPricingRules(measurements, project)];
+}
+
 export function constructionProjectModules(project: ConstructionProject): string[] {
   return [...new Set(project.phases.filter((phase) => phase.items.some((item) => item.quantity > 0)).map((phase) => PHASE_META[phase.type].module))];
+}
+
+export function constructionStageDurations(project: ConstructionProject): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const phase of project.phases) {
+    if (phase.durationDays <= 0 || !phase.items.some((item) => item.quantity > 0)) continue;
+    const stage = PHASE_META[phase.type].stage;
+    result.set(stage, Math.round(((result.get(stage) ?? 0) + phase.durationDays) * 100) / 100);
+  }
+  return result;
 }

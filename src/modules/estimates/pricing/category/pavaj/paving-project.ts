@@ -1,4 +1,3 @@
-export type PavingMode = 'lite' | 'pro';
 export type PavingWorkType = 'new' | 'replacement' | 'repair' | 'relaying';
 export type PavingUsage = 'pedestrian' | 'car' | 'heavy' | 'mixed';
 export type PavingAreaSource = 'measurement' | 'dimensions' | 'project';
@@ -33,7 +32,7 @@ export type PavingZone = {
 };
 
 export type PavingProject = {
-  version: 1; mode: PavingMode; title: string; location: string; workType: PavingWorkType;
+  version: 1; title: string; location: string; workType: PavingWorkType;
   locality: string; outsideCityKm: number;
   measurementStatus: PavingDocumentStatus; specificationStatus: PavingDocumentStatus;
   drainagePlanStatus: PavingDocumentStatus; permitStatus: PavingDocumentStatus;
@@ -42,7 +41,6 @@ export type PavingProject = {
 };
 
 const set = <T extends string>(values: T[]) => new Set<T>(values);
-const MODES = set<PavingMode>(['lite', 'pro']);
 const WORK_TYPES = set<PavingWorkType>(['new', 'replacement', 'repair', 'relaying']);
 const USAGES = set<PavingUsage>(['pedestrian', 'car', 'heavy', 'mixed']);
 const AREA_SOURCES = set<PavingAreaSource>(['measurement', 'dimensions', 'project']);
@@ -75,7 +73,7 @@ export function readPavingProject(value: unknown): PavingProject | null {
     }];
   });
   return {
-    version: 1, mode: choice(source.mode, MODES, 'lite'), title: text(source.title, '', 160), location: text(source.location, '', 240),
+    version: 1, title: text(source.title, '', 160), location: text(source.location, '', 240),
     workType: choice(source.workType, WORK_TYPES, 'new'), locality: text(source.locality, '', 120), outsideCityKm: number(source.outsideCityKm, 10_000),
     measurementStatus: choice(source.measurementStatus, DOCUMENTS, 'unknown'), specificationStatus: choice(source.specificationStatus, DOCUMENTS, 'unknown'),
     drainagePlanStatus: choice(source.drainagePlanStatus, DOCUMENTS, 'unknown'), permitStatus: choice(source.permitStatus, DOCUMENTS, 'unknown'),
@@ -92,4 +90,22 @@ export function pavingProjectMeasurements(project: PavingProject): Record<Paving
   const totals = Object.fromEntries(Object.values(PAVING_MODULE_FIELDS).flat().map((key) => [key, 0])) as Record<PavingQuantityKey, number>;
   for (const zone of project.zones) for (const module of zone.enabledModules) for (const key of PAVING_MODULE_FIELDS[module]) totals[key] = Math.round((totals[key] + zone.quantities[key]) * 100) / 100;
   return totals;
+}
+
+export function repeatedPavingQuantities(project: PavingProject): string[] {
+  const repeated: string[] = [];
+  const keys = [...new Set(Object.values(PAVING_MODULE_FIELDS).flat())];
+  for (const key of keys) {
+    const values: number[] = [];
+    for (const zone of project.zones) {
+      const active = zone.enabledModules.some((module) =>
+        (PAVING_MODULE_FIELDS[module] as readonly string[]).includes(key),
+      );
+      if (!active) continue;
+      const qty = zone.quantities[key as PavingQuantityKey];
+      if (qty > 0) values.push(qty);
+    }
+    if (values.length > 1 && values.every((value) => value === values[0])) repeated.push(key);
+  }
+  return repeated;
 }

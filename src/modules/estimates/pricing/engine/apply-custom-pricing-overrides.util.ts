@@ -2,9 +2,9 @@ import type { BlueprintPricingRule, EstimateBlueprintConfig } from '../pricing.t
 import { isEstimateServiceCategorySlug } from '../../../../common/constants/estimate-category-slugs.constants';
 import { CUSTOM_PRICING_KEYS, readOptionalPositiveNumber } from '../shared/pricing-shared.util';
 import type { CustomPricingOverrideResult, MeasurementMap } from './pricing-engine.types';
-import { appendItProjectPricing, readItProject } from '../category/it-hardware/it-hardware-project';
+import { buildItProjectPricingRules, readItProject } from '../category/it-hardware/it-hardware-project';
 import { appendWebProjectPricing, readWebProject } from '../category/it-web/web-project';
-import { appendConstructionProjectPricing, readConstructionProject } from '../category/constructii/construction-project';
+import { buildConstructionProjectPricingRules, readConstructionProject } from '../category/constructii/construction-project';
 import { appendRoofProjectPricing, readRoofProject } from '../category/roofing/roof-project';
 import { appendWindowsDoorsProjectPricing, readWindowsDoorsProject } from '../category/windows-doors/windows-doors-project';
 import { appendSolarProjectPricing, readSolarProject } from '../category/solar/solar-project';
@@ -124,7 +124,10 @@ export function applyCustomPricingOverrides(
 
   if (categorySlug === 'it-hardware') {
     const project = readItProject(diagnosticAnswers?.itProject);
-    if (project) nextRules = appendItProjectPricing(nextMeasurements, nextRules, project);
+    if (project) {
+      // Structured IT rows replace the legacy catalogue completely.
+      nextRules = buildItProjectPricingRules(nextMeasurements, project);
+    }
   }
   if (categorySlug === 'it-web') {
     const project = readWebProject(diagnosticAnswers?.webProject);
@@ -138,7 +141,8 @@ export function applyCustomPricingOverrides(
   if (categorySlug === 'constructii') {
     const project = readConstructionProject(diagnosticAnswers?.constructionProject);
     if (project) {
-      nextRules = appendConstructionProjectPricing(nextMeasurements, nextRules, project);
+      // Structured construction rows replace the legacy catalogue completely.
+      nextRules = buildConstructionProjectPricingRules(nextMeasurements, project);
       customDurationDays = project.totalDurationDays > 0 ? project.totalDurationDays : undefined;
     }
   }

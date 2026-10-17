@@ -8,7 +8,7 @@ function item(values: Partial<ConstructionItem>): ConstructionItem {
 
 function project(): ConstructionProject {
   return {
-    version:1, mode:'pro', title:'Casă test', location:'Chișinău', objectType:'house', workType:'new', customerType:'private', grossAreaM2:120, floors:2, quoteValidDays:7, totalDurationDays:90,
+    version:1, title:'Casă test', location:'Chișinău', objectType:'house', workType:'new', customerType:'private', grossAreaM2:120, floors:2, quoteValidDays:7, totalDurationDays:90,
     projectStatus:'verified', geotechnicalStatus:'available', topographicStatus:'available', urbanismCertificateStatus:'available', buildingPermitStatus:'available', landRightsConfirmed:true,
     technicalSupervisorAssigned:true, responsibleTechnicalExecutorAssigned:true, authorSupervisionIncluded:true, healthSafetyPlanIncluded:true, technicalBookIncluded:true, hiddenWorksRecordsIncluded:true, materialCertificatesIncluded:true, receptionAtCompletionIncluded:true, finalReceptionIncluded:true,
     phases:[
@@ -33,11 +33,15 @@ describe('CalculatorService structured construction project', () => {
     expect(result.assumptions.materialMultiplier).toBe(1);
     expect(result.assumptions.includeMaterials).toBe(true);
     expect(result.durationDays).toBe(90);
+    expect(result.projectSummary).toMatchObject({ type:'construction', title:'Casă test', grossAreaM2:120, floors:2, phaseCount:3 });
+    expect(result.stages.find((stage)=>stage.code==='fundatii')?.durationDays).toBe(20);
     expect(result.totals.materialTotal).toBe(26000);
     expect(result.totals.laborTotal).toBe(5200);
     expect(result.totals.grandTotal).toBe(31200);
+    expect(result.resourceTotals).toEqual({labor:5000,material:21000,equipment:5000,subcontract:200});
     expect(result.pricing.complete).toBe(true);
     expect(result.stages.flatMap((stage)=>stage.lines).some((line)=>line.qty===999)).toBe(false);
+    expect(result.stages.flatMap((stage)=>stage.lines).length).toBe(4);
     expect(result.stages.flatMap((stage)=>stage.lines).map((line)=>line.description)).toEqual(expect.arrayContaining([expect.stringContaining('Beton C25/30'),expect.stringContaining('приёмка: Clasa confirmată')]));
   });
 
@@ -47,5 +51,13 @@ describe('CalculatorService structured construction project', () => {
     const result=calculator.calculate({categorySlug:'constructii',locale:'ru',diagnostic:{constructionProject:input},unitPrices:{}});
     expect(result.pricing.complete).toBe(false);
     expect(result.warnings.map((warning)=>warning.key)).toEqual(expect.arrayContaining(['constructionItemPriceMissing','constructionScheduleMissing','constructionMilestonePercentMismatch','constructionDesignNotVerified','constructionGeotechnicalMissing','constructionTopographyMissing','constructionAuthorizationIncomplete','constructionLandRightsMissing','constructionSupervisionMissing','constructionSafetyPlanMissing','constructionQualityDocumentsMissing','constructionReceptionMissing','constructionConcreteQualityMissing']));
+  });
+
+  it('validates the unified professional evidence, exchange rate and schedule', () => {
+    const calculator=new CalculatorService(new EstimatePricingEngine()); const input=project();
+    input.phases[0].items[0].sourceCurrency='EUR';input.phases[0].items[0].sourceUnitPrice=100;input.phases[0].items[0].sourceExchangeRate=20;input.phases[0].items[0].unitPriceMdl=1900;
+    input.phases[0].items[1].quantitySource='unknown';input.phases[0].items[1].acceptanceCriteria='';input.phases[0].durationDays=0;input.milestones[0].durationDays=45;
+    const result=calculator.calculate({categorySlug:'constructii',locale:'ru',diagnostic:{constructionProject:input},unitPrices:{}});
+    expect(result.warnings.map((warning)=>warning.key)).toEqual(expect.arrayContaining(['constructionForeignPriceMismatch','constructionQuantitySourceMissing','constructionAcceptanceMissing','constructionPhaseDurationMissing','constructionMilestoneDurationMismatch']));
   });
 });

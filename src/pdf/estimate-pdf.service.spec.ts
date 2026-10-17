@@ -48,4 +48,19 @@ describe('EstimatePdfService', () => {
       expect(pdf.length).toBeGreaterThan(15_000);
     }
   });
+
+  it('renders structured construction metadata and milestones', async () => {
+    const calculator = new CalculatorService(new EstimatePricingEngine());
+    const constructionProject = {
+      version:1 as const,title:'Casă Nord',location:'Chișinău',objectType:'house',workType:'new',customerType:'private',grossAreaM2:140,floors:2,quoteValidDays:14,totalDurationDays:60,
+      projectStatus:'verified',geotechnicalStatus:'available',topographicStatus:'available',urbanismCertificateStatus:'available',buildingPermitStatus:'available',landRightsConfirmed:true,technicalSupervisorAssigned:true,responsibleTechnicalExecutorAssigned:true,authorSupervisionIncluded:true,healthSafetyPlanIncluded:true,technicalBookIncluded:true,hiddenWorksRecordsIncluded:true,materialCertificatesIncluded:true,receptionAtCompletionIncluded:true,finalReceptionIncluded:true,
+      phases:[{id:'foundation',type:'foundations',name:'Fundații',notes:'',durationDays:60,items:[{id:'concrete',name:'Beton',resourceType:'material',unit:'m3',quantity:12,reservePct:5,unitPriceMdl:2100,description:'C25/30',acceptanceCriteria:'Proces-verbal',quantitySource:'drawings',priceSource:'supplier_offer',supplier:'Furnizor',quoteDate:'2026-10-01',sourceCurrency:'MDL',sourceUnitPrice:2100,sourceExchangeRate:1}]}],
+      milestones:[{id:'payment',name:'Predare',paymentPct:100,durationDays:60,acceptance:'Proces-verbal'}],
+    };
+    const result = calculator.calculate({categorySlug:'constructii',locale:'ru',diagnostic:{constructionProject},unitPrices:{}});
+    expect(result.projectSummary).toMatchObject({type:'construction',title:'Casă Nord',phaseCount:1});
+    const pdf = await new EstimatePdfService().build(result, 'ru');
+    expect(pdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+    expect(pdf.length).toBeGreaterThan(20_000);
+  });
 });

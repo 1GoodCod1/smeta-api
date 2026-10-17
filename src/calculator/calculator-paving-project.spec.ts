@@ -6,7 +6,6 @@ import { buildEstimatorPriceKey } from './estimator-pricing';
 function project() {
   return {
     version: 1,
-    mode: 'pro',
     title: 'Curte test',
     location: 'Chișinău',
     workType: 'replacement',
@@ -43,5 +42,6 @@ describe('CalculatorService structured paving project', () => {
     expect(result.warnings.map((warning) => warning.key)).toContain('paverSupplyDeficit');
     expect(result.pricing.complete).toBe(true);
     expect(result.quality.supplierQuotesMissing).toBe(false);
+    expect(result.projectSummary).toMatchObject({ type: 'paving', zoneCount: 1, pavementAreaM2: 40, workType: 'replacement' });
   });
 });

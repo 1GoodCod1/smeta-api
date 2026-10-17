@@ -8,10 +8,10 @@ import { readClimateProject } from '../../pricing/category/climate/climate-proje
 import { equipmentSaleUnitMdl, readItProject } from '../../pricing/category/it-hardware/it-hardware-project';
 import { readWebProject } from '../../pricing/category/it-web/web-project';
 import { readConstructionProject } from '../../pricing/category/constructii/construction-project';
-import { readRoofProject, roofBasisQuantity, roofZoneArea } from '../../pricing/category/roofing/roof-project';
+import { readRoofProject, roofItemQuantity, roofZoneArea } from '../../pricing/category/roofing/roof-project';
 import { joineryArea, joineryDripLength, joinerySealingLength, joinerySillLength, joinerySlopeArea, readWindowsDoorsProject } from '../../pricing/category/windows-doors/windows-doors-project';
 import { readSolarProject, solarStringValues } from '../../pricing/category/solar/solar-project';
-import { PAVING_MODULE_FIELDS, pavingProjectModules, readPavingProject } from '../../pricing/category/pavaj/paving-project';
+import { PAVING_MODULE_FIELDS, pavingProjectModules, readPavingProject, repeatedPavingQuantities } from '../../pricing/category/pavaj/paving-project';
 
 export type SanityWarningSeverity = 'info' | 'warning';
 
@@ -350,7 +350,20 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
     },
     {
       key: 'solarBatteryCompatibilityMissing', severity: 'warning',
-      test: (_m,d) => { const p=readSolarProject(d.solarProject);if(!p)return null;const count=p.batteries.filter((x)=>x.count<=0||x.usableCapacityKwh<=0||!x.bmsIncluded||!x.compatibleWithInverter).length;return count?{message:`Configurații de stocare incomplete sau neconfirmate: ${count}.`,params:{count}}:null; },
+      test: (_m,d) => { const p=readSolarProject(d.solarProject);if(!p)return null;const count=p.batteries.filter((x)=>x.count>0&&(x.usableCapacityKwh<=0||!x.bmsIncluded||!x.compatibleWithInverter)).length;return count?{message:`Configurații de stocare incomplete sau neconfirmate: ${count}.`,params:{count}}:null; },
+    },
+    {
+      key: 'solarOptimizersMissing', severity: 'warning',
+      test: (_m,d) => {
+        const p=readSolarProject(d.solarProject);
+        if(!p||p.architecture!=='string_optimizers')return null;
+        const panels=p.panels.reduce((sum,x)=>sum+x.count,0);
+        const optimizers=p.optimizers.reduce((sum,x)=>sum+x.count,0);
+        if(panels<=0)return null;
+        if(optimizers<=0)return 'Arhitectura cu optimizatoare necesită linii de optimizatoare în deviz.';
+        if(optimizers!==panels)return {message:`Optimizatoare (${optimizers}) și panouri (${panels}) nu coincid.`,params:{optimizers,panels}};
+        return null;
+      },
     },
     {
       key: 'solarGridLimitReview', severity: 'warning',
@@ -675,7 +688,7 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
       key: 'pavingProSpecificationMissing',
       severity: 'info',
       test: (_m, d) => {
-        const project = readPavingProject(d.pavingProject); if (!project || project.mode !== 'pro') return null;
+        const project = readPavingProject(d.pavingProject); if (!project) return null;
         const zones = project.zones.filter((zone) => zone.enabledModules.includes('paving') && (!zone.paverType || zone.thicknessMm <= 0 || !zone.quantitySource)).map((zone) => zone.name || zone.id);
         return zones.length ? { message: `Specificație sau sursă de cantități incompletă: ${zones.join(', ')}.`, params: { zones: zones.join(', ') } } : null;
       },
@@ -684,7 +697,7 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
       key: 'pavingProHandoverMissing',
       severity: 'info',
       test: (_m, d) => {
-        const project = readPavingProject(d.pavingProject); if (!project || project.mode !== 'pro' || project.zones.length === 0) return null;
+        const project = readPavingProject(d.pavingProject); if (!project || project.zones.length === 0) return null;
         const count = [project.materialCertificatesIncluded, project.hiddenWorksRecordsIncluded, project.photoRecordsIncluded, project.handoverIncluded].filter((value) => !value).length;
         return count ? { message: `Controale sau documente de predare neconfirmate: ${count}.`, params: { count } } : null;
       },
@@ -703,6 +716,56 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
           };
         }
         return null;
+      },
+    },
+    {
+      key: 'pavingDoubleMaterialRisk',
+      severity: 'warning',
+      test: (m, d) => {
+        if (!readEnabledModules(d)?.includes('paving') || d.materialIncluded === false) return null;
+        const quote = typeof d.pavingMaterialQuoteCost === 'number' ? d.pavingMaterialQuoteCost : 0;
+        const supply = m.paverSupplyAreaM2 ?? 0;
+        return quote > 0 && supply > 0
+          ? {
+              message: 'Oferta unică pentru pavaj este completată împreună cu suprafața comandată pe m². Folosiți fie preț unitar × m², fie suma din ofertă, nu ambele.',
+              params: {},
+            }
+          : null;
+      },
+    },
+    {
+      key: 'pavingRepeatedZoneQuantity',
+      severity: 'warning',
+      test: (_m, d) => {
+        const project = readPavingProject(d.pavingProject);
+        if (!project) return null;
+        const keys = repeatedPavingQuantities(project);
+        return keys.length
+          ? {
+              message: `Aceeași cantitate este introdusă în mai multe zone și va fi însumată: ${keys.join(', ')}. Pentru un total de proiect folosiți cantitatea unică.`,
+              params: { keys: keys.join(', ') },
+            }
+          : null;
+      },
+    },
+    {
+      key: 'pavingConflictingBaseLayers',
+      severity: 'warning',
+      test: (_m, d) => {
+        const project = readPavingProject(d.pavingProject);
+        if (!project) return null;
+        const zones = project.zones
+          .filter((zone) =>
+            zone.enabledModules.includes('concrete_base')
+            && (zone.enabledModules.includes('gravel') || zone.enabledModules.includes('sand')),
+          )
+          .map((zone) => zone.name || zone.id);
+        return zones.length
+          ? {
+              message: `Pat de beton împreună cu strat de piatră/nisip în aceeași zonă — verificați tehnologia: ${zones.join(', ')}.`,
+              params: { zones: zones.join(', ') },
+            }
+          : null;
       },
     },
     {
@@ -863,22 +926,22 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
     },
     {
       key: 'roofItemQuantityMissing', severity: 'warning', test: (_m, d) => {
-        const project=readRoofProject(d.roofProject);if(!project)return null;const count=project.items.filter((item)=>roofBasisQuantity(item,project.zones)<=0).length;return count?{message:`Poziții fără cantitate confirmată: ${count}.`,params:{count}}:null;
+        const project=readRoofProject(d.roofProject);if(!project)return null;const count=project.items.filter((item)=>roofItemQuantity(item,project.zones)<=0).length;return count?{message:`Poziții fără cantitate confirmată: ${count}.`,params:{count}}:null;
       },
     },
     {
       key: 'roofItemPriceMissing', severity: 'warning', test: (_m, d) => {
-        const project=readRoofProject(d.roofProject);if(!project)return null;const count=project.items.filter((item)=>roofBasisQuantity(item,project.zones)>0&&item.unitPriceMdl<=0).length;return count?{message:`Poziții fără preț unitar: ${count}.`,params:{count}}:null;
+        const project=readRoofProject(d.roofProject);if(!project)return null;const count=project.items.filter((item)=>roofItemQuantity(item,project.zones)>0&&item.unitPriceMdl<=0).length;return count?{message:`Poziții fără preț unitar: ${count}.`,params:{count}}:null;
       },
     },
     {
       key: 'roofAcceptanceMissing', severity: 'info', test: (_m, d) => {
-        const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const count=project.items.filter((item)=>roofBasisQuantity(item,project.zones)>0&&!item.acceptanceCriteria).length;return count?{message:`Poziții fără criteriu de acceptare: ${count}.`,params:{count}}:null;
+        const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const count=project.items.filter((item)=>roofItemQuantity(item,project.zones)>0&&!item.acceptanceCriteria).length;return count?{message:`Poziții fără criteriu de acceptare: ${count}.`,params:{count}}:null;
       },
     },
     {
       key: 'roofQuantitySourceMissing', severity: 'info', test: (_m, d) => {
-        const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const count=project.items.filter((item)=>roofBasisQuantity(item,project.zones)>0&&item.quantitySource==='unknown').length;return count?{message:`Poziții fără sursa cantității: ${count}.`,params:{count}}:null;
+        const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const count=project.items.filter((item)=>roofItemQuantity(item,project.zones)>0&&item.quantitySource==='unknown').length;return count?{message:`Poziții fără sursa cantității: ${count}.`,params:{count}}:null;
       },
     },
     {
@@ -906,40 +969,40 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
       key: 'roofSteepOrComplexReview', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const zones=project.zones.filter((zone)=>zone.slopeDegrees>60||zone.shape==='complex').map((zone)=>zone.name);return zones.length?{message:`Geometrie care necesită verificare manuală: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
     },
     {
-      key: 'roofStructuralAssessmentMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const structural=project.items.some((item)=>['structure','deck'].includes(item.phaseType)&&roofBasisQuantity(item,project.zones)>0);return structural&&!['available','not_required'].includes(project.structuralAssessmentStatus)?'Evaluarea/proiectul structurii portante nu este confirmat.':null;},
+      key: 'roofStructuralAssessmentMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const structural=project.items.some((item)=>['structure','deck'].includes(item.phaseType)&&roofItemQuantity(item,project.zones)>0);return structural&&!['available','not_required'].includes(project.structuralAssessmentStatus)?'Evaluarea/proiectul structurii portante nu este confirmat.':null;},
     },
     {
-      key: 'roofSnowWindMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const relevant=project.items.some((item)=>['structure','deck','covering'].includes(item.phaseType)&&roofBasisQuantity(item,project.zones)>0);return relevant&&!project.snowWindLoadsConfirmed?'Verificarea încărcărilor din zăpadă și vânt nu este confirmată.':null;},
+      key: 'roofSnowWindMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const relevant=project.items.some((item)=>['structure','deck','covering'].includes(item.phaseType)&&roofItemQuantity(item,project.zones)>0);return relevant&&!project.snowWindLoadsConfirmed?'Verificarea încărcărilor din zăpadă și vânt nu este confirmată.':null;},
     },
     {
-      key: 'roofThermalDesignMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const thermal=project.items.some((item)=>['insulation','vapor_control'].includes(item.phaseType)&&roofBasisQuantity(item,project.zones)>0);return thermal&&!project.thermalDesignConfirmed?'Soluția termo-higrometrică nu este confirmată pentru straturile de izolație și control al vaporilor.':null;},
+      key: 'roofThermalDesignMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const thermal=project.items.some((item)=>['insulation','vapor_control'].includes(item.phaseType)&&roofItemQuantity(item,project.zones)>0);return thermal&&!project.thermalDesignConfirmed?'Soluția termo-higrometrică nu este confirmată pentru straturile de izolație și control al vaporilor.':null;},
     },
     {
-      key: 'roofDrainageDesignMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const relevant=project.zones.some((zone)=>zone.system==='flat')||project.items.some((item)=>item.phaseType==='drainage'&&roofBasisQuantity(item,project.zones)>0);return relevant&&!project.drainageDesignConfirmed?'Soluția de evacuare a apelor pluviale nu este confirmată.':null;},
+      key: 'roofDrainageDesignMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const relevant=project.zones.some((zone)=>zone.system==='flat')||project.items.some((item)=>item.phaseType==='drainage'&&roofItemQuantity(item,project.zones)>0);return relevant&&!project.drainageDesignConfirmed?'Soluția de evacuare a apelor pluviale nu este confirmată.':null;},
     },
     {
-      key: 'roofSafetyMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);return project&&project.mode==='pro'&&project.items.some((item)=>roofBasisQuantity(item,project.zones)>0)&&!project.fallProtectionPlanIncluded?'Măsurile de acces și protecție împotriva căderii nu sunt confirmate.':null;},
+      key: 'roofSafetyMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);return project&&project.mode==='pro'&&project.items.some((item)=>roofItemQuantity(item,project.zones)>0)&&!project.fallProtectionPlanIncluded?'Măsurile de acces și protecție împotriva căderii nu sunt confirmate.':null;},
     },
     {
-      key: 'roofTemporaryProtectionMissing', severity: 'info', test: (_m, d) => {const project=readRoofProject(d.roofProject);return project&&project.mode==='pro'&&project.workType==='replacement'&&project.items.some((item)=>item.phaseType==='demolition'&&roofBasisQuantity(item,project.zones)>0)&&!project.temporaryWeatherProtectionIncluded?'Protecția provizorie împotriva ploii pe durata demontării nu este confirmată.':null;},
+      key: 'roofTemporaryProtectionMissing', severity: 'info', test: (_m, d) => {const project=readRoofProject(d.roofProject);return project&&project.mode==='pro'&&project.workType==='replacement'&&project.items.some((item)=>item.phaseType==='demolition'&&roofItemQuantity(item,project.zones)>0)&&!project.temporaryWeatherProtectionIncluded?'Protecția provizorie împotriva ploii pe durata demontării nu este confirmată.':null;},
     },
     {
-      key: 'roofSystemCompatibilityMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro'||!project.items.some((item)=>['underlay','vapor_control','insulation','covering','waterproofing'].includes(item.phaseType)&&roofBasisQuantity(item,project.zones)>0))return null;return !project.materialCompatibilityConfirmed||!project.manufacturerInstructionsIncluded?'Compatibilitatea straturilor sau instrucțiunile sistemului nu sunt confirmate.':null;},
+      key: 'roofSystemCompatibilityMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro'||!project.items.some((item)=>['underlay','vapor_control','insulation','covering','waterproofing'].includes(item.phaseType)&&roofItemQuantity(item,project.zones)>0))return null;return !project.materialCompatibilityConfirmed||!project.manufacturerInstructionsIncluded?'Compatibilitatea straturilor sau instrucțiunile sistemului nu sunt confirmate.':null;},
     },
     {
-      key: 'roofSubstrateMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);return project&&project.mode==='pro'&&project.items.some((item)=>['underlay','covering','waterproofing'].includes(item.phaseType)&&roofBasisQuantity(item,project.zones)>0)&&(!project.substrateAccepted||!project.moistureAccepted)?'Starea și umiditatea suportului nu sunt confirmate înainte de acoperire.':null;},
+      key: 'roofSubstrateMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);return project&&project.mode==='pro'&&project.items.some((item)=>['underlay','covering','waterproofing'].includes(item.phaseType)&&roofItemQuantity(item,project.zones)>0)&&(!project.substrateAccepted||!project.moistureAccepted)?'Starea și umiditatea suportului nu sunt confirmate înainte de acoperire.':null;},
     },
     {
-      key: 'roofPitchedLayerRisk', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const zones=project.zones.filter((zone)=>zone.system==='pitched').filter((zone)=>{const items=project.items.filter((item)=>item.zoneId===zone.id&&roofBasisQuantity(item,project.zones)>0);const phases=new Set(items.map((item)=>item.phaseType));return phases.has('insulation')&&(!phases.has('vapor_control')||!phases.has('ventilation'));}).map((zone)=>zone.name);return zones.length?{message:`Acoperișuri înclinate termoizolate fără control separat al vaporilor și ventilării: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
+      key: 'roofPitchedLayerRisk', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const zones=project.zones.filter((zone)=>zone.system==='pitched').filter((zone)=>{const items=project.items.filter((item)=>item.zoneId===zone.id&&roofItemQuantity(item,project.zones)>0);const phases=new Set(items.map((item)=>item.phaseType));return phases.has('insulation')&&(!phases.has('vapor_control')||!phases.has('ventilation'));}).map((zone)=>zone.name);return zones.length?{message:`Acoperișuri înclinate termoizolate fără control separat al vaporilor și ventilării: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
     },
     {
-      key: 'roofFlatDrainMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const usedZoneIds=new Set(project.items.filter((item)=>roofBasisQuantity(item,project.zones)>0).map((item)=>item.zoneId));const zones=project.zones.filter((zone)=>usedZoneIds.has(zone.id)&&zone.system==='flat'&&zone.drainsCount<=0&&zone.guttersM<=0).map((zone)=>zone.name);return zones.length?{message:`Acoperișuri plate fără receptor sau jgheab măsurat: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
+      key: 'roofFlatDrainMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const usedZoneIds=new Set(project.items.filter((item)=>roofItemQuantity(item,project.zones)>0).map((item)=>item.zoneId));const zones=project.zones.filter((zone)=>usedZoneIds.has(zone.id)&&zone.system==='flat'&&zone.drainsCount<=0&&zone.guttersM<=0).map((zone)=>zone.name);return zones.length?{message:`Acoperișuri plate fără receptor sau jgheab măsurat: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
     },
     {
       key: 'roofOrphanItems', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const zoneIds=new Set(project.zones.map((zone)=>zone.id));const count=project.items.filter((item)=>!zoneIds.has(item.zoneId)).length;return count?{message:`Poziții legate de o zonă inexistentă: ${count}.`,params:{count}}:null;},
     },
     {
-      key: 'roofDuplicateItems', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const seen=new Set<string>();let count=0;for(const item of project.items){const key=[item.zoneId,item.phaseType,item.resourceType,item.name.trim().toLocaleLowerCase(),item.quantityBasis].join('|');if(seen.has(key))count+=1;else seen.add(key);}return count?{message:`Poziții posibil dublate în deviz: ${count}.`,params:{count}}:null;},
+      key: 'roofDuplicateItems', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const seen=new Set<string>();let count=0;for(const item of project.items){const key=item.templateKey?`${item.zoneId}|${item.templateKey}`:[item.zoneId,item.phaseType,item.resourceType,item.name.trim().toLocaleLowerCase(),item.quantityBasis].join('|');if(seen.has(key))count+=1;else seen.add(key);}return count?{message:`Poziții posibil dublate în deviz: ${count}.`,params:{count}}:null;},
     },
     {
       key: 'roofSystemZoneMismatch', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.roofSystem==='mixed')return null;const zones=project.zones.filter((zone)=>zone.system!==project.roofSystem).map((zone)=>zone.name);return zones.length?{message:`Tipul zonelor nu corespunde sistemului general: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
@@ -951,19 +1014,19 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
       key: 'roofRepairAreaExceedsZone', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const zones=project.zones.filter((zone)=>zone.repairAreaM2>0&&roofZoneArea(zone)>0&&zone.repairAreaM2>roofZoneArea(zone)+0.01).map((zone)=>zone.name);return zones.length?{message:`Suprafața reparației depășește suprafața zonei: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
     },
     {
-      key: 'roofPitchedSlopeMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const used=new Set(project.items.filter((item)=>roofBasisQuantity(item,project.zones)>0).map((item)=>item.zoneId));const zones=project.zones.filter((zone)=>used.has(zone.id)&&zone.system==='pitched'&&zone.slopeDegrees<=0).map((zone)=>zone.name);return zones.length?{message:`Zone înclinate fără pantă confirmată: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
+      key: 'roofPitchedSlopeMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const used=new Set(project.items.filter((item)=>roofItemQuantity(item,project.zones)>0).map((item)=>item.zoneId));const zones=project.zones.filter((zone)=>used.has(zone.id)&&zone.system==='pitched'&&zone.slopeDegrees<=0).map((zone)=>zone.name);return zones.length?{message:`Zone înclinate fără pantă confirmată: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
     },
     {
-      key: 'roofFlatSlopeMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const used=new Set(project.items.filter((item)=>roofBasisQuantity(item,project.zones)>0).map((item)=>item.zoneId));const zones=project.zones.filter((zone)=>used.has(zone.id)&&zone.system==='flat'&&zone.flatSlopePct<=0).map((zone)=>zone.name);return zones.length?{message:`Zone plate fără pantă de proiect confirmată: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
+      key: 'roofFlatSlopeMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const used=new Set(project.items.filter((item)=>roofItemQuantity(item,project.zones)>0).map((item)=>item.zoneId));const zones=project.zones.filter((zone)=>used.has(zone.id)&&zone.system==='flat'&&zone.flatSlopePct<=0).map((zone)=>zone.name);return zones.length?{message:`Zone plate fără pantă de proiect confirmată: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
     },
     {
-      key: 'roofFlatWaterproofingMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const zones=project.zones.filter((zone)=>zone.system==='flat'&&project.items.some((item)=>item.zoneId===zone.id&&roofBasisQuantity(item,project.zones)>0)&&!project.items.some((item)=>item.zoneId===zone.id&&item.phaseType==='waterproofing'&&roofBasisQuantity(item,project.zones)>0)).map((zone)=>zone.name);return zones.length?{message:`Zone plate fără sistem hidroizolant în deviz: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
+      key: 'roofFlatWaterproofingMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const zones=project.zones.filter((zone)=>zone.system==='flat'&&project.items.some((item)=>item.zoneId===zone.id&&roofItemQuantity(item,project.zones)>0)&&!project.items.some((item)=>item.zoneId===zone.id&&item.phaseType==='waterproofing'&&roofItemQuantity(item,project.zones)>0)).map((zone)=>zone.name);return zones.length?{message:`Zone plate fără sistem hidroizolant în deviz: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
     },
     {
       key: 'roofFlatOverflowUnconfirmed', severity: 'info', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const zones=project.zones.filter((zone)=>zone.system==='flat'&&zone.drainsCount>0&&zone.emergencyOverflowsCount<=0).map((zone)=>zone.name);return zones.length?{message:`Preaplinul de urgență nu este confirmat pentru: ${zones.join(', ')}. Verificați soluția proiectată.`,params:{zones:zones.join(', ')}}:null;},
     },
     {
-      key: 'roofInsulationSpecificationMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const zones=project.zones.filter((zone)=>project.items.some((item)=>item.zoneId===zone.id&&item.phaseType==='insulation'&&roofBasisQuantity(item,project.zones)>0)&&(zone.insulationThicknessMm<=0||zone.insulationLambdaWmk<=0)).map((zone)=>zone.name);return zones.length?{message:`Zone termoizolate fără grosime și conductivitate λ confirmate: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
+      key: 'roofInsulationSpecificationMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const zones=project.zones.filter((zone)=>project.items.some((item)=>item.zoneId===zone.id&&item.phaseType==='insulation'&&roofItemQuantity(item,project.zones)>0)&&(zone.insulationThicknessMm<=0||zone.insulationLambdaWmk<=0)).map((zone)=>zone.name);return zones.length?{message:`Zone termoizolate fără grosime și conductivitate λ confirmate: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
     },
     {
       key: 'roofAsbestosAreaMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const zones=project.zones.filter((zone)=>zone.existingCovering==='asbestos_cement'&&zone.asbestosAreaM2<=0).map((zone)=>zone.name);return zones.length?{message:`Zone cu azbociment fără suprafață confirmată: ${zones.join(', ')}.`,params:{zones:zones.join(', ')}}:null;},
@@ -975,10 +1038,10 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
       key: 'roofAsbestosControlsMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro'||!project.zones.some((zone)=>zone.existingCovering==='asbestos_cement'))return null;const missing=[['available','not_required'].includes(project.asbestosSurveyStatus),project.asbestosHandlingIncluded,project.asbestosTransportIncluded,project.asbestosDisposalEvidenceIncluded].filter((value)=>!value).length;return missing?{message:`Măsuri/documente pentru azbociment neconfirmate: ${missing}.`,params:{count:missing}}:null;},
     },
     {
-      key: 'roofFireSolutionMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const relevant=project.items.some((item)=>['structure','deck','insulation','covering','fire_protection'].includes(item.phaseType)&&roofBasisQuantity(item,project.zones)>0);return relevant&&!project.fireSolutionConfirmed?'Soluția de securitate la incendiu nu este confirmată.':null;},
+      key: 'roofFireSolutionMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro')return null;const relevant=project.items.some((item)=>['structure','deck','insulation','covering','fire_protection'].includes(item.phaseType)&&roofItemQuantity(item,project.zones)>0);return relevant&&!project.fireSolutionConfirmed?'Soluția de securitate la incendiu nu este confirmată.':null;},
     },
     {
-      key: 'roofHighAccessCostMissing', severity: 'info', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.buildingHeightM<6)return null;const access=project.items.some((item)=>['access','logistics','survey_safety'].includes(item.phaseType)&&roofBasisQuantity(item,project.zones)>0);return access?null:'Pentru o clădire de cel puțin 6 m nu există o poziție separată de acces, protecție sau ridicare.';},
+      key: 'roofHighAccessCostMissing', severity: 'info', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.buildingHeightM<6)return null;const access=project.items.some((item)=>['access','logistics','survey_safety'].includes(item.phaseType)&&roofItemQuantity(item,project.zones)>0);return access?null:'Pentru o clădire de cel puțin 6 m nu există o poziție separată de acces, protecție sau ridicare.';},
     },
     {
       key: 'roofForeignPriceMismatch', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project)return null;const count=project.items.filter((item)=>item.sourceCurrency!=='MDL'&&item.sourceUnitPrice>0&&item.sourceExchangeRate>0&&Math.abs(item.sourceUnitPrice*item.sourceExchangeRate-item.unitPriceMdl)>.02).length;return count?{message:`Prețuri finale MDL care nu corespund sursei valutare: ${count}.`,params:{count}}:null;},
@@ -987,14 +1050,14 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
       key: 'roofMilestoneDurationMismatch', severity: 'info', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.totalDurationDays<=0||!project.milestones.length)return null;const total=Math.round(project.milestones.reduce((sum,item)=>sum+item.durationDays,0)*100)/100;return Math.abs(total-project.totalDurationDays)>.01?{message:`Durata etapelor este ${total} zile, iar termenul total este ${project.totalDurationDays} zile.`,params:{total,projectTotal:project.totalDurationDays}}:null;},
     },
     {
-      key: 'roofQualityHandoverMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro'||!project.items.some((item)=>roofBasisQuantity(item,project.zones)>0))return null;const missing=[project.hiddenWorksRecordsIncluded,project.materialCertificatesIncluded,project.watertightnessTestIncluded,project.handoverIncluded].filter((value)=>!value).length;return missing?{message:`Controale/documente de predare neconfirmate: ${missing}.`,params:{count:missing}}:null;},
+      key: 'roofQualityHandoverMissing', severity: 'warning', test: (_m, d) => {const project=readRoofProject(d.roofProject);if(!project||project.mode!=='pro'||!project.items.some((item)=>roofItemQuantity(item,project.zones)>0))return null;const missing=[project.hiddenWorksRecordsIncluded,project.materialCertificatesIncluded,project.watertightnessTestIncluded,project.handoverIncluded].filter((value)=>!value).length;return missing?{message:`Controale/documente de predare neconfirmate: ${missing}.`,params:{count:missing}}:null;},
     },
   ],
   constructii: [
     {
       key: 'constructionProjectEmpty', severity: 'warning', test: (_m, d) => {
         const project = readConstructionProject(d.constructionProject); if (!project) return null;
-        return project.phases.every((phase) => phase.items.length === 0) ? 'Adăugați cel puțin o lucrare, un material, un utilaj sau un subcontract.' : null;
+        return project.phases.every((phase) => phase.items.every((item) => item.quantity <= 0)) ? 'Adăugați cel puțin o lucrare, un material, un utilaj sau un subcontract cu o cantitate mai mare decât zero.' : null;
       },
     },
     {
@@ -1014,8 +1077,11 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
     {
       key: 'constructionItemQuantityMissing', severity: 'warning', test: (_m, d) => {
         const project = readConstructionProject(d.constructionProject); if (!project) return null;
-        const count = project.phases.flatMap((phase) => phase.items).filter((item) => item.quantity <= 0).length;
-        return count ? { message: `Poziții fără cantitate: ${count}.`, params: { count } } : null;
+        const count = project.phases
+          .filter((phase) => phase.items.some((item) => item.quantity > 0))
+          .flatMap((phase) => phase.items)
+          .filter((item) => item.quantity <= 0).length;
+        return count ? { message: `Poziții necompletate în etape active: ${count}.`, params: { count } } : null;
       },
     },
     {
@@ -1027,21 +1093,21 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
     },
     {
       key: 'constructionAcceptanceMissing', severity: 'info', test: (_m, d) => {
-        const project = readConstructionProject(d.constructionProject); if (!project || project.mode !== 'pro') return null;
+        const project = readConstructionProject(d.constructionProject); if (!project) return null;
         const count = project.phases.flatMap((phase) => phase.items).filter((item) => item.quantity > 0 && !item.acceptanceCriteria).length;
         return count ? { message: `Poziții fără criteriu de acceptare: ${count}.`, params: { count } } : null;
       },
     },
     {
       key: 'constructionQuantitySourceMissing', severity: 'info', test: (_m, d) => {
-        const project = readConstructionProject(d.constructionProject); if (!project || project.mode !== 'pro') return null;
+        const project = readConstructionProject(d.constructionProject); if (!project) return null;
         const count = project.phases.flatMap((phase) => phase.items).filter((item) => item.quantity > 0 && item.quantitySource === 'unknown').length;
         return count ? { message: `Poziții fără sursa cantității: ${count}.`, params: { count } } : null;
       },
     },
     {
       key: 'constructionPriceEvidenceMissing', severity: 'info', test: (_m, d) => {
-        const project = readConstructionProject(d.constructionProject); if (!project || project.mode !== 'pro') return null;
+        const project = readConstructionProject(d.constructionProject); if (!project) return null;
         const count = project.phases.flatMap((phase) => phase.items).filter((item) => item.unitPriceMdl > 0 && (item.priceSource === 'unknown' || (item.priceSource === 'supplier_offer' && (!item.supplier || !item.quoteDate)))).length;
         return count ? { message: `Poziții fără sursă completă a prețului: ${count}.`, params: { count } } : null;
       },
@@ -1051,6 +1117,13 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
         const project = readConstructionProject(d.constructionProject); if (!project) return null;
         const count = project.phases.flatMap((phase) => phase.items).filter((item) => item.sourceCurrency !== 'MDL' && item.sourceUnitPrice > 0 && item.sourceExchangeRate <= 0).length;
         return count ? { message: `Oferte în valută fără curs MDL: ${count}.`, params: { count } } : null;
+      },
+    },
+    {
+      key: 'constructionForeignPriceMismatch', severity: 'warning', test: (_m, d) => {
+        const project = readConstructionProject(d.constructionProject); if (!project) return null;
+        const count = project.phases.flatMap((phase) => phase.items).filter((item) => item.sourceCurrency !== 'MDL' && item.sourceUnitPrice > 0 && item.sourceExchangeRate > 0 && Math.abs(item.sourceUnitPrice * item.sourceExchangeRate - item.unitPriceMdl) > 0.02).length;
+        return count ? { message: `Prețuri finale MDL care nu corespund sursei valutare: ${count}.`, params: { count } } : null;
       },
     },
     {
@@ -1073,6 +1146,20 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
       },
     },
     {
+      key: 'constructionMilestoneDurationMismatch', severity: 'info', test: (_m, d) => {
+        const project = readConstructionProject(d.constructionProject); if (!project || project.totalDurationDays <= 0 || project.milestones.length === 0) return null;
+        const total = Math.round(project.milestones.reduce((sum, item) => sum + item.durationDays, 0) * 100) / 100;
+        return Math.abs(total - project.totalDurationDays) > 0.01 ? { message: `Durata plăților este ${total} zile, iar termenul total este ${project.totalDurationDays} zile.`, params: { total, projectTotal: project.totalDurationDays } } : null;
+      },
+    },
+    {
+      key: 'constructionPhaseDurationMissing', severity: 'info', test: (_m, d) => {
+        const project = readConstructionProject(d.constructionProject); if (!project) return null;
+        const count = project.phases.filter((phase) => phase.items.some((item) => item.quantity > 0) && phase.durationDays <= 0).length;
+        return count ? { message: `Etape active fără termen: ${count}.`, params: { count } } : null;
+      },
+    },
+    {
       key: 'constructionDesignNotVerified', severity: 'warning', test: (_m, d) => {
         const project = readConstructionProject(d.constructionProject); if (!project) return null;
         const structural = new Set(['foundations','piles','basement','ground_floor','concrete_frame','slabs','precast','stairs','retaining_walls','roof_structure']);
@@ -1089,19 +1176,20 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
     {
       key: 'constructionTopographyMissing', severity: 'warning', test: (_m, d) => {
         const project = readConstructionProject(d.constructionProject); if (!project) return null;
-        return project.workType !== 'repair' && !['available','not_required'].includes(project.topographicStatus) ? 'Ridicarea topografică nu este confirmată.' : null;
+        const active = project.phases.some((phase) => phase.items.some((item) => item.quantity > 0));
+        return active && project.workType !== 'repair' && !['available','not_required'].includes(project.topographicStatus) ? 'Ridicarea topografică nu este confirmată.' : null;
       },
     },
     {
       key: 'constructionAuthorizationIncomplete', severity: 'warning', test: (_m, d) => {
-        const project = readConstructionProject(d.constructionProject); if (!project || project.workType === 'repair') return null;
+        const project = readConstructionProject(d.constructionProject); if (!project || project.workType === 'repair' || project.phases.every((phase) => phase.items.every((item) => item.quantity <= 0))) return null;
         const missing = [project.urbanismCertificateStatus, project.buildingPermitStatus].filter((status) => !['available','not_required'].includes(status)).length;
         return missing ? { message: `Decizii/acte de autorizare neconfirmate: ${missing}.`, params: { count: missing } } : null;
       },
     },
     {
       key: 'constructionLandRightsMissing', severity: 'warning', test: (_m, d) => {
-        const project = readConstructionProject(d.constructionProject); return project && project.workType !== 'repair' && !project.landRightsConfirmed ? 'Dreptul asupra terenului/imobilului nu este confirmat.' : null;
+        const project = readConstructionProject(d.constructionProject); return project && project.workType !== 'repair' && project.phases.some((phase) => phase.items.some((item) => item.quantity > 0)) && !project.landRightsConfirmed ? 'Dreptul asupra terenului/imobilului nu este confirmat.' : null;
       },
     },
     {
@@ -1109,6 +1197,14 @@ const CHECKS_BY_SLUG: Record<string, Check[]> = {
         const project = readConstructionProject(d.constructionProject); if (!project || project.phases.every((phase) => phase.items.every((item) => item.quantity <= 0))) return null;
         const count = [project.technicalSupervisorAssigned, project.responsibleTechnicalExecutorAssigned].filter((value) => !value).length;
         return count ? { message: `Responsabili tehnici neconfirmați: ${count}.`, params: { count } } : null;
+      },
+    },
+    {
+      key: 'constructionAuthorSupervisionMissing', severity: 'info', test: (_m, d) => {
+        const project = readConstructionProject(d.constructionProject); if (!project) return null;
+        const structural = new Set(['foundations','piles','basement','ground_floor','concrete_frame','slabs','precast','stairs','retaining_walls','roof_structure']);
+        const active = project.phases.some((phase) => structural.has(phase.type) && phase.items.some((item) => item.quantity > 0));
+        return active && !project.authorSupervisionIncluded ? 'Supravegherea de autor nu este confirmată pentru lucrările structurale.' : null;
       },
     },
     {

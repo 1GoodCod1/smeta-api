@@ -47,6 +47,9 @@ function project(): SolarProject {
       tiltDeg: 30, azimuthDeg: 180, shadingPct: 0, roofCovering: '',
       structureConfirmed: true, fireAccessConfirmed: true, waterproofingConfirmed: true,
       railLengthM: 20, anchorCount: 20, ballastKg: 0, notes: '',
+      railMaterialUnitPriceMdl: 30, railLaborUnitPriceMdl: 10,
+      anchorMaterialUnitPriceMdl: 15, anchorLaborUnitPriceMdl: 5,
+      ballastMaterialUnitPriceMdl: 0,
     }],
     panels: [{
       id: 'panel-1', zoneId: 'zone-1', manufacturer: 'Test', model: 'PV450', count: 10, powerW: 450,
@@ -65,6 +68,7 @@ function project(): SolarProject {
       gridCodeConfirmed: true, documentsConfirmed: true,
     }],
     batteries: [],
+    optimizers: [],
     strings: [{
       id: 'string-1', name: 'String 1', panelId: 'panel-1', inverterId: 'inverter-1', zoneId: 'zone-1',
       panelCount: 10, mpptNumber: 1, parallelStrings: 1, minDesignTempC: -20, maxCellTempC: 70,
@@ -98,8 +102,8 @@ describe('CalculatorService structured solar project', () => {
 
     expect(result.assumptions).toMatchObject({ laborMultiplier: 1, materialMultiplier: 1, includeMaterials: true, marginPct: 0 });
     expect(result.durationDays).toBe(12);
-    expect(result.totals.grandTotalWithVat).toBe(19_200);
-    expect(result.resourceTotals).toMatchObject({ labor: 3_000, material: 1_000, equipment: 15_200, subcontract: 0 });
+    expect(result.totals.grandTotalWithVat).toBe(20_400);
+    expect(result.resourceTotals).toMatchObject({ labor: 3_300, material: 1_600, equipment: 15_500, subcontract: 0 });
     expect(result.pricing.complete).toBe(true);
     expect(result.projectSummary).toMatchObject({ type: 'solar', panelCount: 10, dcPowerKwp: 4.5, acPowerKw: 4 });
   });
