@@ -15,21 +15,17 @@ const PAGE = {
 } as const;
 
 const COLOR = {
-  ink: '#171717',
-  body: '#525252',
-  muted: '#858585',
-  line: '#E2E2E2',
-  pale: '#F5F5F5',
-  paper: '#FAFAFA',
-  charcoal: '#171717',
-  blue: '#171717',
-  blueDark: '#292929',
-  cyan: '#737373',
-  blueTint: '#F1F1F1',
-  coral: '#171717',
-  coralSoft: '#F1F1F1',
+  ink: '#16181C',
+  body: '#3E444D',
+  muted: '#6B717B',
+  line: '#E3E6EA',
+  rule: '#16181C',
+  pale: '#F6F7F9',
+  paper: '#FFFFFF',
+  pen: '#2545D6',
+  penSoft: '#EEF1FD',
   amber: '#A66B25',
-  amberTint: '#FFF4E5',
+  amberTint: '#FFF6EA',
   white: '#FFFFFF',
 } as const;
 
@@ -71,6 +67,10 @@ const COPY = {
     months: 'мес.',
     generated: 'Сформировано в FORMA. Объёмы рассчитаны системой, цены указаны сметчиком.',
     page: 'Страница',
+    contractor: 'Исполнитель',
+    client: 'Заказчик',
+    signature: 'подпись',
+    section: 'Раздел',
   },
   ro: {
     title: 'Deviz profesional',
@@ -82,33 +82,37 @@ const COPY = {
     duration: 'Durata',
     days: 'zile',
     completeness: 'Completarea devizului',
-    ready: 'Pregatit',
-    review: 'Necesita verificare',
-    draft: 'Schita',
-    works: 'Lucrari si materiale',
+    ready: 'Pregătit',
+    review: 'Necesită verificare',
+    draft: 'Schiță',
+    works: 'Lucrări și materiale',
     description: 'Denumire',
     qty: 'Cantitate',
-    unitPrice: 'Pret',
+    unitPrice: 'Preț',
     amount: 'Suma',
-    labor: 'Manopera',
+    labor: 'Manoperă',
     material: 'Material',
     equipment: 'Utilaj',
     subcontract: 'Subcontract',
     subtotal: 'Subtotal',
-    reserve: 'Rezerva',
-    margin: 'Marja',
+    reserve: 'Rezervă',
+    margin: 'Marjă',
     vat: 'TVA',
-    total: 'Total de plata',
+    total: 'Total de plată',
     warnings: 'Elemente de verificat',
-    missing: 'Date lipsa',
+    missing: 'Date lipsă',
     object: 'Obiect',
     location: 'Adresă',
     roofSystem: 'Sistem',
-    validity: 'Oferta',
+    validity: 'Ofertă',
     warranty: 'Garanție',
     months: 'luni',
     generated: 'Generat în FORMA. Cantitățile sunt calculate, prețurile sunt indicate de devizier.',
     page: 'Pagina',
+    contractor: 'Executant',
+    client: 'Beneficiar',
+    signature: 'semnătura',
+    section: 'Secțiunea',
   },
 } as const;
 
@@ -131,10 +135,13 @@ export class EstimatePdfService {
       },
     });
 
-    const regular = path.join(process.cwd(), 'assets', 'fonts', 'Arial-Regular.ttf');
-    const bold = path.join(process.cwd(), 'assets', 'fonts', 'Arial-Bold.ttf');
-    doc.registerFont('SmetaRegular', regular);
-    doc.registerFont('SmetaBold', bold);
+    const fontPath = (name: string) => path.join(process.cwd(), 'assets', 'fonts', name);
+    doc.registerFont('SmetaRegular', fontPath('IBMPlexSans-Regular.ttf'));
+    doc.registerFont('SmetaBold', fontPath('IBMPlexSans-SemiBold.ttf'));
+    doc.registerFont('SmetaTitle', fontPath('IBMPlexSans-Bold.ttf'));
+    doc.registerFont('SmetaMono', fontPath('IBMPlexMono-Regular.ttf'));
+    doc.registerFont('SmetaMonoMedium', fontPath('IBMPlexMono-Medium.ttf'));
+    doc.registerFont('SmetaPen', fontPath('Caveat-Variable.ttf'));
     doc.font('SmetaRegular');
 
     const chunks: Buffer[] = [];
@@ -199,6 +206,9 @@ export class EstimatePdfService {
       y = this.drawWarnings(doc, y, warningLines, text);
     }
 
+    y = this.ensureSpace(doc, y + 14, 92, result.category.name, brandName);
+    this.drawSignatures(doc, y, text, branding.companyName ? brandName : '');
+
     this.drawFooters(doc, text.generated, text.page);
     doc.end();
     return finished;
@@ -218,14 +228,11 @@ export class EstimatePdfService {
     const x = PAGE.margin;
     const y = PAGE.margin;
     const width = PAGE.width;
-    const height = 154;
-
-    doc.lineWidth(0.8).roundedRect(x, y, width, height, 14).fillAndStroke(COLOR.white, COLOR.line);
 
     if (branding.logo) {
       try {
-        doc.image(branding.logo, x + 20, y + 20, {
-          fit: [32, 32],
+        doc.image(branding.logo, x, y, {
+          fit: [30, 30],
           align: 'center',
           valign: 'center',
         });
@@ -235,50 +242,53 @@ export class EstimatePdfService {
     } else {
       this.drawDefaultBrandMark(doc);
     }
-    doc.fillColor(COLOR.ink).font('SmetaBold');
-    const brandSize = this.fitFont(doc, brandName, 15, 9, 220);
-    doc.fontSize(brandSize).text(brandName, x + 64, y + 21, {
-      width: 210,
+    doc.fillColor(COLOR.ink).font('SmetaTitle');
+    const brandSize = this.fitFont(doc, brandName, 13, 9, 230);
+    doc.fontSize(brandSize).text(brandName, x + 42, y + 1, {
+      width: 230,
       lineBreak: false,
       ellipsis: true,
     });
-    doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(6.5).text(text.title.toUpperCase(), x + 64, y + 43, {
-      characterSpacing: 0.8,
+    doc.fillColor(COLOR.muted).font('SmetaRegular').fontSize(7.4).text(text.title, x + 42, y + 18, {
+      width: 230,
       lineBreak: false,
     });
 
-    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(7.2);
-    doc.text(`${text.document}: ${documentNumber}`, x + 304, y + 23, { width: 174, align: 'right' });
-    doc.text(`${text.date}: ${this.formatDate(now, locale)}`, x + 304, y + 38, { width: 174, align: 'right' });
+    doc.fillColor(COLOR.body).font('SmetaMono').fontSize(7);
+    doc.text(`${text.document.toUpperCase()} ${documentNumber}`, x + 280, y + 3, { width: width - 280, align: 'right', lineBreak: false });
+    doc.text(`${text.date.toUpperCase()} ${this.formatDate(now, locale)}`, x + 280, y + 16, { width: width - 280, align: 'right', lineBreak: false });
 
-    doc.moveTo(x + 20, y + 72).lineTo(x + width - 20, y + 72).lineWidth(0.7).strokeColor(COLOR.line).stroke();
-    doc.fillColor(COLOR.ink).font('SmetaBold');
-    const title = estimateTitle;
-    const size = this.fitFont(doc, title, 30, 19, 350);
-    doc.fontSize(size).text(title, x + 20, y + 87, { width: 355, lineBreak: false, ellipsis: true });
+    doc.moveTo(x, y + 44).lineTo(x + width, y + 44).lineWidth(1.2).strokeColor(COLOR.rule).stroke();
+
+    doc.fillColor(COLOR.ink).font('SmetaTitle');
+    const size = this.fitFont(doc, estimateTitle, 26, 16, 372);
+    doc.fontSize(size).text(estimateTitle, x, y + 62, { width: 376, lineBreak: false, ellipsis: true });
 
     const status = text[result.quality.status];
     const statusColor = result.quality.status === 'ready'
-      ? COLOR.white
+      ? COLOR.pen
       : result.quality.status === 'review'
         ? COLOR.amber
         : COLOR.muted;
-    doc.roundedRect(x + 389, y + 91, 99, 31, 10).fill(COLOR.charcoal);
-    doc.circle(x + 404, y + 106.5, 3.2).fill(statusColor);
-    doc.fillColor(COLOR.white).font('SmetaBold').fontSize(7).text(status.toUpperCase(), x + 412, y + 102, {
-      width: 66,
-      align: 'center',
+    doc.font('SmetaMonoMedium').fontSize(6.8);
+    const label = status.toUpperCase();
+    const badgeWidth = Math.min(130, doc.widthOfString(label) + 30);
+    const badgeX = x + width - badgeWidth;
+    doc.lineWidth(0.9).roundedRect(badgeX, y + 64, badgeWidth, 22, 4).stroke(statusColor);
+    doc.circle(badgeX + 11, y + 75, 2.6).fill(statusColor);
+    doc.fillColor(statusColor).text(label, badgeX + 18, y + 71.5, {
+      width: badgeWidth - 24,
       lineBreak: false,
       ellipsis: true,
     });
-    return y + height + 22;
+    return y + 108;
   }
 
   private drawDefaultBrandMark(doc: PDFKit.PDFDocument): void {
     doc.save();
-    doc.roundedRect(PAGE.margin + 20, PAGE.margin + 20, 32, 32, 9).fill(COLOR.charcoal);
-    doc.fillColor(COLOR.white).font('SmetaBold').fontSize(23).text('f', PAGE.margin + 20, PAGE.margin + 23, {
-      width: 32,
+    doc.roundedRect(PAGE.margin, PAGE.margin, 30, 30, 4).fill(COLOR.ink);
+    doc.fillColor(COLOR.white).font('SmetaTitle').fontSize(19).text('f', PAGE.margin, PAGE.margin + 2.5, {
+      width: 30,
       align: 'center',
       lineBreak: false,
     });
@@ -287,18 +297,18 @@ export class EstimatePdfService {
 
   private drawContinuationHeader(doc: PDFKit.PDFDocument, categoryName: string, brandName: string): void {
     this.drawPageBackground(doc, false);
-    doc.lineWidth(0.7).roundedRect(PAGE.margin, 28, PAGE.width, 34, 10).fillAndStroke(COLOR.white, COLOR.line);
-    doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(9).text(brandName, PAGE.margin + 15, 41, {
-      width: 190,
+    doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(8.6).text(brandName, PAGE.margin, 36, {
+      width: 220,
       lineBreak: false,
       ellipsis: true,
     });
-    doc.fillColor(COLOR.muted).font('SmetaRegular').fontSize(8).text(this.clean(categoryName), PAGE.margin + 215, 41, {
-      width: PAGE.width - 228,
+    doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(7).text(this.clean(categoryName).toUpperCase(), PAGE.margin + 230, 37.5, {
+      width: PAGE.width - 230,
       align: 'right',
       lineBreak: false,
       ellipsis: true,
     });
+    doc.moveTo(PAGE.margin, 54).lineTo(PAGE.margin + PAGE.width, 54).lineWidth(0.8).strokeColor(COLOR.rule).stroke();
   }
 
   private drawPageBackground(doc: PDFKit.PDFDocument, _cover: boolean): void {
@@ -312,18 +322,18 @@ export class EstimatePdfService {
     const width = (PAGE.width - gap * 2) / 3;
     for (const [index, item] of items.entries()) {
       const x = PAGE.margin + index * (width + gap);
-      doc.lineWidth(0.7).roundedRect(x, y, width, 50, 10).fillAndStroke(COLOR.white, COLOR.line);
-      doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(6.4).text(this.clean(item[0]).toUpperCase(), x + 12, y + 12, {
-        width: width - 24,
+      doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(6.2).text(this.clean(item[0]).toUpperCase(), x, y + 10, {
+        width: width - 8,
         lineBreak: false,
       });
-      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(8.5).text(this.clean(item[1]), x + 12, y + 30, {
-        width: width - 24,
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(9).text(this.clean(item[1]), x, y + 24, {
+        width: width - 8,
         lineBreak: false,
         ellipsis: true,
       });
     }
-    return y + 64;
+    doc.moveTo(PAGE.margin, y + 46).lineTo(PAGE.margin + PAGE.width, y + 46).lineWidth(0.5).strokeColor(COLOR.line).stroke();
+    return y + 58;
   }
 
   private drawConstructionProjectSummary(
@@ -367,16 +377,16 @@ export class EstimatePdfService {
       ? `Заказчик: ${customerLabels[project.customerType]} · Активных этапов: ${project.phaseCount} · Право на участок: ${project.documents.landRightsConfirmed ? 'да' : 'нет'} · Технадзор: ${project.documents.technicalSupervisorAssigned ? 'да' : 'нет'}`
       : `Beneficiar: ${customerLabels[project.customerType]} · Etape active: ${project.phaseCount} · Drept teren: ${project.documents.landRightsConfirmed ? 'da' : 'nu'} · Diriginte: ${project.documents.technicalSupervisorAssigned ? 'da' : 'nu'}`;
     const height = details ? 108 : 92;
-    doc.lineWidth(0.7).roundedRect(PAGE.margin, y, PAGE.width, height, 10).fillAndStroke(COLOR.white, COLOR.line);
+    this.drawPanel(doc, y, height);
     const width = PAGE.width / values.length;
     values.forEach(([label, value], index) => {
       const x = PAGE.margin + index * width;
-      doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(5.8).text(label.toUpperCase(), x + 10, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
-      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.1).text(this.clean(value), x + 10, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(5.8).text(label.toUpperCase(), x, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.1).text(this.clean(value), x, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
     });
-    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.3).text(this.clean(documents), PAGE.margin + 10, y + 49, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
-    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.3).text(this.clean(obligations), PAGE.margin + 10, y + 65, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
-    if (details) doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.3).text(this.clean(details), PAGE.margin + 10, y + 81, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.3).text(this.clean(documents), PAGE.margin, y + 49, { width: PAGE.width, lineBreak: false, ellipsis: true });
+    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.3).text(this.clean(obligations), PAGE.margin, y + 65, { width: PAGE.width, lineBreak: false, ellipsis: true });
+    if (details) doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.3).text(this.clean(details), PAGE.margin, y + 81, { width: PAGE.width, lineBreak: false, ellipsis: true });
     return y + height + 12;
   }
 
@@ -404,7 +414,7 @@ export class EstimatePdfService {
       ? `Проект: ${documentLabels[project.documents.projectStatus]} · Разрешение: ${documentLabels[project.documents.permitStatus]} · Конструкция: ${documentLabels[project.documents.structuralAssessmentStatus]}`
       : `Proiect: ${documentLabels[project.documents.projectStatus]} · Autorizație: ${documentLabels[project.documents.permitStatus]} · Structură: ${documentLabels[project.documents.structuralAssessmentStatus]}`;
     const height = details ? 91 : 76;
-    doc.lineWidth(0.7).roundedRect(PAGE.margin, y, PAGE.width, height, 10).fillAndStroke(COLOR.white, COLOR.line);
+    this.drawPanel(doc, y, height);
     const values: Array<[string, string]> = [
       [text.object, project.title || '—'],
       [text.location, project.location || '—'],
@@ -415,11 +425,11 @@ export class EstimatePdfService {
     const width = PAGE.width / values.length;
     values.forEach(([label, value], index) => {
       const x = PAGE.margin + index * width;
-      doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(5.8).text(label.toUpperCase(), x + 10, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
-      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x + 10, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(5.8).text(label.toUpperCase(), x, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
     });
-    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(documentLine), PAGE.margin + 10, y + 49, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
-    if (details) doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(details), PAGE.margin + 10, y + 66, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(documentLine), PAGE.margin, y + 49, { width: PAGE.width, lineBreak: false, ellipsis: true });
+    if (details) doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(details), PAGE.margin, y + 66, { width: PAGE.width, lineBreak: false, ellipsis: true });
     return y + height + 12;
   }
 
@@ -442,7 +452,7 @@ export class EstimatePdfService {
       ? `Обмер: ${statusLabels[project.documents.measurementStatus]} · Спецификация: ${statusLabels[project.documents.joinerySpecificationStatus]} · Монтаж: ${statusLabels[project.documents.installationMethodStatus]}`
       : `Releveu: ${statusLabels[project.documents.measurementStatus]} · Specificație: ${statusLabels[project.documents.joinerySpecificationStatus]} · Montaj: ${statusLabels[project.documents.installationMethodStatus]}`;
     const height = productLine ? 91 : 76;
-    doc.lineWidth(0.7).roundedRect(PAGE.margin, y, PAGE.width, height, 10).fillAndStroke(COLOR.white, COLOR.line);
+    this.drawPanel(doc, y, height);
     const values: Array<[string, string]> = [
       [text.object, project.title || '—'],
       [text.location, project.location || '—'],
@@ -453,11 +463,11 @@ export class EstimatePdfService {
     const width = PAGE.width / values.length;
     values.forEach(([label, value], index) => {
       const x = PAGE.margin + index * width;
-      doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(5.8).text(label.toUpperCase(), x + 10, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
-      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x + 10, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(5.8).text(label.toUpperCase(), x, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
     });
-    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(documents), PAGE.margin + 10, y + 49, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
-    if (productLine) doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(productLine + more), PAGE.margin + 10, y + 66, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(documents), PAGE.margin, y + 49, { width: PAGE.width, lineBreak: false, ellipsis: true });
+    if (productLine) doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(productLine + more), PAGE.margin, y + 66, { width: PAGE.width, lineBreak: false, ellipsis: true });
     return y + height + 12;
   }
 
@@ -485,7 +495,7 @@ export class EstimatePdfService {
       .join(' · ');
     const more = project.milestones.length > 3 ? ` · +${project.milestones.length - 3}` : '';
     const height = milestones ? 91 : 76;
-    doc.lineWidth(0.7).roundedRect(PAGE.margin, y, PAGE.width, height, 10).fillAndStroke(COLOR.white, COLOR.line);
+    this.drawPanel(doc, y, height);
     const values: Array<[string, string]> = [
       [text.object, project.title || '—'],
       [text.location, project.location || '—'],
@@ -496,11 +506,11 @@ export class EstimatePdfService {
     const width = PAGE.width / values.length;
     values.forEach(([label, value], index) => {
       const x = PAGE.margin + index * width;
-      doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(5.8).text(label.toUpperCase(), x + 10, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
-      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x + 10, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(5.8).text(label.toUpperCase(), x, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
     });
-    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(documents), PAGE.margin + 10, y + 49, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
-    if (milestones) doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(milestones + more), PAGE.margin + 10, y + 66, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(documents), PAGE.margin, y + 49, { width: PAGE.width, lineBreak: false, ellipsis: true });
+    if (milestones) doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(milestones + more), PAGE.margin, y + 66, { width: PAGE.width, lineBreak: false, ellipsis: true });
     return y + height + 12;
   }
 
@@ -515,7 +525,7 @@ export class EstimatePdfService {
       ? { new: 'Утепление', renovation: 'Реконструкция', repair: 'Ремонт', painting: 'Покраска' }
       : { new: 'Izolare', renovation: 'Renovare', repair: 'Reparație', painting: 'Vopsire' };
     const height = 68;
-    doc.lineWidth(0.7).roundedRect(PAGE.margin, y, PAGE.width, height, 10).fillAndStroke(COLOR.white, COLOR.line);
+    this.drawPanel(doc, y, height);
     const values: Array<[string, string]> = [
       [text.object, project.title || '—'],
       [text.location, project.location || '—'],
@@ -526,13 +536,13 @@ export class EstimatePdfService {
     const width = PAGE.width / values.length;
     values.forEach(([label, value], index) => {
       const x = PAGE.margin + index * width;
-      doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(5.8).text(label.toUpperCase(), x + 10, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
-      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x + 10, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(5.8).text(label.toUpperCase(), x, y + 12, { width: width - 20, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.3).text(this.clean(value), x, y + 30, { width: width - 20, lineBreak: false, ellipsis: true });
     });
     const handover = project.handoverIncluded
       ? (locale === 'ru' ? 'Приёмка включена' : 'Predare inclusă')
       : (locale === 'ru' ? 'Без отдельной приёмки' : 'Fără predare separată');
-    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(handover), PAGE.margin + 10, y + 50, { width: PAGE.width - 20, lineBreak: false, ellipsis: true });
+    doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(6.5).text(this.clean(handover), PAGE.margin, y + 50, { width: PAGE.width, lineBreak: false, ellipsis: true });
     return y + height + 12;
   }
 
@@ -542,14 +552,13 @@ export class EstimatePdfService {
     result: CalculationResult,
     text: (typeof COPY)[Locale],
   ): number {
-    doc.lineWidth(0.7).roundedRect(PAGE.margin, y, PAGE.width, 42, 10).fillAndStroke(COLOR.white, COLOR.line);
-    doc.fillColor(COLOR.body).font('SmetaBold').fontSize(7.5).text(text.completeness.toUpperCase(), PAGE.margin + 14, y + 11, { lineBreak: false });
-    doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(9.5).text(`${result.quality.score}%`, PAGE.margin + PAGE.width - 57, y + 10, {
-      width: 43, align: 'right', lineBreak: false,
+    doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(6.4).text(text.completeness.toUpperCase(), PAGE.margin, y + 4, { lineBreak: false });
+    doc.fillColor(COLOR.ink).font('SmetaMonoMedium').fontSize(8).text(`${result.quality.score}%`, PAGE.margin + PAGE.width - 60, y + 3, {
+      width: 60, align: 'right', lineBreak: false,
     });
-    doc.roundedRect(PAGE.margin + 14, y + 27, PAGE.width - 28, 4, 2).fill(COLOR.line);
-    doc.roundedRect(PAGE.margin + 14, y + 27, (PAGE.width - 28) * (result.quality.score / 100), 4, 2).fill(COLOR.charcoal);
-    return y + 54;
+    doc.rect(PAGE.margin, y + 18, PAGE.width, 1.6).fill(COLOR.line);
+    doc.rect(PAGE.margin, y + 18, PAGE.width * (result.quality.score / 100), 1.6).fill(COLOR.pen);
+    return y + 34;
   }
 
   private drawTotalsOverview(
@@ -558,10 +567,10 @@ export class EstimatePdfService {
     result: CalculationResult,
     text: (typeof COPY)[Locale],
   ): number {
-    doc.roundedRect(PAGE.margin, y, PAGE.width, 80, 14).fill(COLOR.charcoal);
-    doc.fillColor('#BDBDBD').font('SmetaBold').fontSize(6.8).text(text.total.toUpperCase(), PAGE.margin + 18, y + 15, { lineBreak: false, characterSpacing: 0.7 });
-    doc.fillColor(COLOR.white).font('SmetaBold').fontSize(22).text(this.formatMoney(result.totals.grandTotalWithVat), PAGE.margin + 18, y + 34, {
-      width: 220,
+    doc.moveTo(PAGE.margin, y).lineTo(PAGE.margin + PAGE.width, y).lineWidth(1.2).strokeColor(COLOR.rule).stroke();
+    doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(6.6).text(text.total.toUpperCase(), PAGE.margin, y + 14, { lineBreak: false });
+    doc.fillColor(COLOR.ink).font('SmetaTitle').fontSize(22).text(this.formatMoney(result.totals.grandTotalWithVat), PAGE.margin, y + 30, {
+      width: 240,
       lineBreak: false,
     });
     const hasDetailedResources = result.resourceTotals.equipment > 0 || result.resourceTotals.subcontract > 0;
@@ -579,17 +588,17 @@ export class EstimatePdfService {
     const detailStart = hasDetailedResources ? 252 : 270;
     details.forEach(([label, value], index) => {
       const x = PAGE.margin + detailStart + index * detailWidth;
-      doc.fillColor('#A3A3A3').font('SmetaRegular').fontSize(6.3).text(label, x, y + 22, { width: detailWidth - 7, lineBreak: false, ellipsis: true });
-      doc.fillColor(COLOR.white).font('SmetaBold').fontSize(7.8).text(this.formatMoney(value), x, y + 40, { width: detailWidth - 7, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.muted).font('SmetaRegular').fontSize(6.4).text(label, x, y + 22, { width: detailWidth - 7, lineBreak: false, ellipsis: true });
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(7.8).text(this.formatMoney(value), x, y + 38, { width: detailWidth - 7, lineBreak: false, ellipsis: true });
     });
-    return y + 96;
+    doc.moveTo(PAGE.margin, y + 68).lineTo(PAGE.margin + PAGE.width, y + 68).lineWidth(0.5).strokeColor(COLOR.line).stroke();
+    return y + 84;
   }
 
   private sectionHeading(doc: PDFKit.PDFDocument, y: number, title: string): number {
-    doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(6.5).text('01 / FORMA', PAGE.margin, y + 1, { characterSpacing: 0.7, lineBreak: false });
-    doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(14).text(this.clean(title), PAGE.margin, y + 16, { lineBreak: false });
-    doc.moveTo(PAGE.margin + 320, y + 24).lineTo(PAGE.margin + PAGE.width, y + 24).lineWidth(0.7).strokeColor(COLOR.line).stroke();
-    return y + 47;
+    doc.fillColor(COLOR.pen).font('SmetaMonoMedium').fontSize(6.6).text('01', PAGE.margin, y + 2, { lineBreak: false });
+    doc.fillColor(COLOR.ink).font('SmetaTitle').fontSize(13).text(this.clean(title), PAGE.margin, y + 13, { lineBreak: false });
+    return y + 40;
   }
 
   private drawStageHeading(
@@ -599,43 +608,41 @@ export class EstimatePdfService {
     stage: CalculationResult['stages'][number],
     text: (typeof COPY)[Locale],
   ): number {
-    doc.lineWidth(0.7).roundedRect(PAGE.margin, y, PAGE.width, 38, 10).fillAndStroke(COLOR.white, COLOR.line);
-    doc.roundedRect(PAGE.margin + 10, y + 8, 22, 22, 7).fill(COLOR.charcoal);
-    doc.fillColor(COLOR.white).font('SmetaBold').fontSize(7.2).text(String(index).padStart(2, '0'), PAGE.margin + 11, y + 14, {
-      width: 20,
-      align: 'center',
+    doc.fillColor(COLOR.pen).font('SmetaMonoMedium').fontSize(8).text(`${index}.`, PAGE.margin, y + 7, {
+      width: 24,
       lineBreak: false,
     });
-    doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(9.3).text(this.clean(stage.name), PAGE.margin + 42, y + 12, {
-      width: 310,
+    doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(10).text(this.clean(stage.name), PAGE.margin + 28, y + 5.5, {
+      width: 330,
       lineBreak: false,
       ellipsis: true,
     });
-    doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(8.5).text(this.formatMoney(stage.total), PAGE.margin + 350, y + 12, {
-      width: 150,
+    doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(9).text(this.formatMoney(stage.total), PAGE.margin + 350, y + 6.5, {
+      width: PAGE.width - 350,
       align: 'right',
       lineBreak: false,
       ellipsis: true,
     });
-    return y + 44;
+    doc.moveTo(PAGE.margin, y + 24).lineTo(PAGE.margin + PAGE.width, y + 24).lineWidth(0.9).strokeColor(COLOR.rule).stroke();
+    return y + 28;
   }
 
   private drawTableHeader(doc: PDFKit.PDFDocument, y: number, text: (typeof COPY)[Locale]): number {
-    doc.roundedRect(PAGE.margin, y, PAGE.width, 25, 7).fill(COLOR.pale);
     const columns = [
       [PAGE.margin + 6, 22, '#'],
       [PAGE.margin + 28, 197, text.description],
       [PAGE.margin + 225, 66, text.qty],
       [PAGE.margin + 301, 96, text.unitPrice],
-      [PAGE.margin + 397, 108, text.amount],
+      [PAGE.margin + 397, 114, text.amount],
     ] as const;
-    doc.fillColor(COLOR.body).font('SmetaBold').fontSize(6.5);
-    columns.forEach(([x, width, label], index) => doc.text(this.clean(label).toUpperCase(), x, y + 9, {
+    doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(6);
+    columns.forEach(([x, width, label], index) => doc.text(this.clean(label).toUpperCase(), x, y + 6, {
       width,
       align: index > 1 ? 'right' : 'left',
       lineBreak: false,
     }));
-    return y + 27;
+    doc.moveTo(PAGE.margin, y + 20).lineTo(PAGE.margin + PAGE.width, y + 20).lineWidth(0.5).strokeColor(COLOR.line).stroke();
+    return y + 21;
   }
 
   private drawLine(
@@ -647,19 +654,18 @@ export class EstimatePdfService {
     text: (typeof COPY)[Locale],
     locale: Locale,
   ): number {
-    if (index % 2 === 1) doc.roundedRect(PAGE.margin, y + 1, PAGE.width, height - 2, 7).fill('#F7F7F7');
-    doc.fillColor(COLOR.muted).font('SmetaRegular').fontSize(7.4).text(String(index + 1), PAGE.margin + 6, y + 9, { width: 18, lineBreak: false });
+    doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(7).text(String(index + 1).padStart(2, '0'), PAGE.margin + 6, y + 9, { width: 20, lineBreak: false });
     doc.fillColor(COLOR.ink).font('SmetaRegular').fontSize(8.2).text(this.clean(line.description), PAGE.margin + 28, y + 7, { width: 194, lineGap: 1 });
-    doc.fillColor(line.kind === 'labor' ? COLOR.body : COLOR.amber).font('SmetaBold').fontSize(6.2).text(
+    doc.fillColor(line.kind === 'labor' ? COLOR.muted : COLOR.pen).font('SmetaMono').fontSize(5.8).text(
       line.kind === 'labor' ? text.labor.toUpperCase() : text.material.toUpperCase(),
       PAGE.margin + 28,
       y + height - 10,
       { width: 120, lineBreak: false },
     );
     doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(7.6).text(`${this.formatQty(line.qty, locale)} ${this.formatUnit(line.unit, locale)}`, PAGE.margin + 225, y + 9, { width: 66, align: 'right', lineBreak: false });
-    doc.text(this.formatMoney(line.unitPrice), PAGE.margin + 301, y + 9, { width: 90, align: 'right', lineBreak: false });
-    doc.fillColor(COLOR.ink).font('SmetaBold').text(this.formatMoney(line.lineTotal), PAGE.margin + 397, y + 9, { width: 102, align: 'right', lineBreak: false });
-    doc.moveTo(PAGE.margin + 28, y + height).lineTo(PAGE.margin + PAGE.width, y + height).lineWidth(0.35).strokeColor(COLOR.line).stroke();
+    doc.text(this.formatMoney(line.unitPrice), PAGE.margin + 301, y + 9, { width: 96, align: 'right', lineBreak: false });
+    doc.fillColor(COLOR.ink).font('SmetaBold').text(this.formatMoney(line.lineTotal), PAGE.margin + 397, y + 9, { width: 114, align: 'right', lineBreak: false });
+    doc.moveTo(PAGE.margin, y + height).lineTo(PAGE.margin + PAGE.width, y + height).lineWidth(0.45).strokeColor(COLOR.line).stroke();
     return y + height;
   }
 
@@ -680,18 +686,41 @@ export class EstimatePdfService {
     ] as Array<[string, number]>;
     const boxWidth = 276;
     const x = PAGE.margin + PAGE.width - boxWidth;
-    doc.lineWidth(0.7).roundedRect(x, y, boxWidth, 18 + rows.length * 18 + 48, 12).fillAndStroke(COLOR.white, COLOR.line);
-    doc.fillColor(COLOR.muted).font('SmetaBold').fontSize(6.8).text(text.subtotal.toUpperCase(), x + 15, y + 13, { width: boxWidth - 30, align: 'left', lineBreak: false, characterSpacing: 0.6 });
-    y += 34;
+    doc.moveTo(x, y).lineTo(x + boxWidth, y).lineWidth(1.2).strokeColor(COLOR.rule).stroke();
+    doc.fillColor(COLOR.muted).font('SmetaMono').fontSize(6.4).text(text.subtotal.toUpperCase(), x, y + 10, { width: boxWidth, align: 'left', lineBreak: false });
+    y += 28;
     for (const [label, value] of rows) {
-      doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(8).text(this.clean(label), x + 15, y, { width: 130, lineBreak: false });
-      doc.fillColor(COLOR.ink).font('SmetaBold').text(this.formatMoney(value), x + 135, y, { width: boxWidth - 150, align: 'right', lineBreak: false });
+      doc.fillColor(COLOR.body).font('SmetaRegular').fontSize(8).text(this.clean(label), x, y, { width: 140, lineBreak: false });
+      doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(8).text(this.formatMoney(value), x + 130, y, { width: boxWidth - 130, align: 'right', lineBreak: false });
       y += 18;
     }
-    doc.roundedRect(x + 9, y + 3, boxWidth - 18, 38, 9).fill(COLOR.charcoal);
-    doc.fillColor(COLOR.white).font('SmetaBold').fontSize(8.5).text(text.total, x + 22, y + 17, { width: 105, lineBreak: false });
-    doc.fontSize(11).text(this.formatMoney(result.totals.grandTotalWithVat), x + 118, y + 15, { width: boxWidth - 140, align: 'right', lineBreak: false });
-    return y + 51;
+    doc.moveTo(x, y + 2).lineTo(x + boxWidth, y + 2).lineWidth(0.9).strokeColor(COLOR.rule).stroke();
+    doc.fillColor(COLOR.ink).font('SmetaTitle').fontSize(9.5).text(text.total, x, y + 14, { width: 120, lineBreak: false });
+    const totalLabel = this.formatMoney(result.totals.grandTotalWithVat);
+    doc.font('SmetaTitle').fontSize(14).text(totalLabel, x + 110, y + 11, { width: boxWidth - 110, align: 'right', lineBreak: false });
+    const totalWidth = Math.min(boxWidth - 110, doc.widthOfString(totalLabel));
+    const underlineX = x + boxWidth - totalWidth;
+    doc.moveTo(underlineX, y + 31).lineTo(x + boxWidth, y + 31).lineWidth(0.9).strokeColor(COLOR.pen).stroke();
+    doc.moveTo(underlineX, y + 34).lineTo(x + boxWidth, y + 34).lineWidth(0.9).strokeColor(COLOR.pen).stroke();
+    return y + 46;
+  }
+
+  private drawSignatures(doc: PDFKit.PDFDocument, y: number, text: (typeof COPY)[Locale], contractorName: string): number {
+    const columnWidth = (PAGE.width - 40) / 2;
+    const lineY = y + 52;
+    const columns: Array<[string, string]> = [
+      [text.contractor, contractorName],
+      [text.client, ''],
+    ];
+    columns.forEach(([label, name], index) => {
+      const x = PAGE.margin + index * (columnWidth + 40);
+      if (name) {
+        doc.fillColor(COLOR.ink).font('SmetaBold').fontSize(8).text(this.clean(name), x, lineY - 16, { width: columnWidth, lineBreak: false, ellipsis: true });
+      }
+      doc.moveTo(x, lineY).lineTo(x + columnWidth, lineY).lineWidth(0.8).strokeColor(COLOR.rule).stroke();
+      doc.fillColor(COLOR.muted).font('SmetaRegular').fontSize(7).text(`${label} · ${text.signature}`, x, lineY + 6, { width: columnWidth, lineBreak: false });
+    });
+    return lineY + 24;
   }
 
   private drawWarnings(doc: PDFKit.PDFDocument, y: number, lines: string[], text: (typeof COPY)[Locale]): number {
@@ -700,9 +729,9 @@ export class EstimatePdfService {
       return doc.heightOfString(this.clean(line), { width: PAGE.width - 34 }) + 7;
     });
     const height = 35 + heights.reduce((sum, item) => sum + item, 0);
-    doc.roundedRect(PAGE.margin, y, PAGE.width, height, 12).fill(COLOR.amberTint);
-    doc.rect(PAGE.margin, y, 4, height).fill(COLOR.amber);
-    doc.fillColor(COLOR.amber).font('SmetaBold').fontSize(8).text(text.warnings.toUpperCase(), PAGE.margin + 14, y + 11, { lineBreak: false });
+    doc.rect(PAGE.margin, y, PAGE.width, height).fill(COLOR.amberTint);
+    doc.moveTo(PAGE.margin, y).lineTo(PAGE.margin + PAGE.width, y).lineWidth(1).strokeColor(COLOR.amber).stroke();
+    doc.fillColor(COLOR.amber).font('SmetaMonoMedium').fontSize(7).text(text.warnings.toUpperCase(), PAGE.margin + 14, y + 12, { lineBreak: false });
     let lineY = y + 30;
     lines.forEach((line, index) => {
       doc.circle(PAGE.margin + 18, lineY + 4, 2).fill(COLOR.amber);
@@ -721,19 +750,24 @@ export class EstimatePdfService {
       doc.switchToPage(index);
       const bottom = doc.page.margins.bottom;
       doc.page.margins.bottom = 0;
-      doc.moveTo(PAGE.margin, PAGE.footerY - 12).lineTo(PAGE.margin + PAGE.width, PAGE.footerY - 12).lineWidth(0.6).strokeColor(COLOR.line).stroke();
-      doc.fillColor(COLOR.muted).font('SmetaRegular').fontSize(6.8).text(this.clean(note), PAGE.margin, PAGE.footerY, {
+      doc.moveTo(PAGE.margin, PAGE.footerY - 12).lineTo(PAGE.margin + PAGE.width, PAGE.footerY - 12).lineWidth(0.5).strokeColor(COLOR.line).stroke();
+      doc.fillColor(COLOR.muted).font('SmetaRegular').fontSize(6.6).text(this.clean(note), PAGE.margin, PAGE.footerY, {
         width: PAGE.width - 100,
         lineBreak: false,
         ellipsis: true,
       });
-      doc.text(`${pageLabel} ${index - range.start + 1} / ${range.count}`, PAGE.margin + PAGE.width - 95, PAGE.footerY, {
+      doc.font('SmetaMono').fontSize(6.4).text(`${pageLabel.toUpperCase()} ${index - range.start + 1} / ${range.count}`, PAGE.margin + PAGE.width - 95, PAGE.footerY, {
         width: 95,
         align: 'right',
         lineBreak: false,
       });
       doc.page.margins.bottom = bottom;
     }
+  }
+
+  private drawPanel(doc: PDFKit.PDFDocument, y: number, height: number): void {
+    doc.moveTo(PAGE.margin, y).lineTo(PAGE.margin + PAGE.width, y).lineWidth(0.9).strokeColor(COLOR.rule).stroke();
+    doc.moveTo(PAGE.margin, y + height).lineTo(PAGE.margin + PAGE.width, y + height).lineWidth(0.5).strokeColor(COLOR.line).stroke();
   }
 
   private ensureSpace(doc: PDFKit.PDFDocument, y: number, height: number, categoryName: string, brandName: string): number {

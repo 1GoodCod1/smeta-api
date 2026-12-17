@@ -18,6 +18,7 @@ RUN apk add --no-cache dumb-init ca-certificates \
 WORKDIR /app
 COPY --from=dependencies --chown=nodejs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nodejs:nodejs /app/dist ./dist
+COPY --from=builder --chown=nodejs:nodejs /app/assets ./assets
 COPY --chown=nodejs:nodejs package*.json ./
 USER nodejs
 ENV NODE_ENV=production

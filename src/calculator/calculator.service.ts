@@ -298,7 +298,7 @@ export class CalculatorService {
       ...(lines.length === 0 ? [{
         key: 'emptyCalculation',
         severity: 'warning' as const,
-        message: locale === 'ru' ? 'Заполните объёмы и выберите работы для расчёта.' : 'Completati cantitatile si selectati lucrarile pentru calcul.',
+        message: locale === 'ru' ? 'Заполните объёмы и выберите работы для расчёта.' : 'Completați cantitățile și selectați lucrările pentru calcul.',
       }] : []),
       ...(missingRuleKeys.length > 0 ? [{
         key: 'estimatorPricesMissing',
